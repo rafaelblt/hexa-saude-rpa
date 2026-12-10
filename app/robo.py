@@ -1,0 +1,214 @@
+"""O robô na tela de agendamento: entra, confere a tabela, preenche e confirma."""
+
+from dataclasses import dataclass
+
+from botcity.web import By, WebBot
+from selenium.common.exceptions import TimeoutException
+from selenium.webdriver.remote.webelement import WebElement
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
+
+from app.fila import ItemFila
+
+
+class ErroNaTela(Exception):
+    """A tela não fez o que o robô esperava, ou recusou o agendamento."""
+
+
+@dataclass(frozen=True)
+class LinhaTabela:
+    """Uma consulta da tabela "Consultas agendadas", como aparece na tela."""
+
+    paciente: str
+    tipo_consulta: str
+    quando: str  # DD/MM/AAAA HH:MM
+    medico: str
+
+
+def linha_esperada(item: ItemFila) -> LinhaTabela:
+    """Como a consulta do item aparece na tabela depois de agendada."""
+    return LinhaTabela(
+        paciente=item.paciente,
+        tipo_consulta=item.tipo_consulta,
+        quando=f"{item.data:%d/%m/%Y} {item.hora:%H:%M}",
+        medico=item.medico,
+    )
+
+
+def resumo_esperado(item: ItemFila) -> dict[str, str]:
+    """O que o popup de confirmação deve mostrar para o item, campo a campo."""
+    return {
+        "paciente": item.paciente,
+        "data": f"{item.data:%d/%m/%Y}",
+        "hora": f"{item.hora:%H:%M}",
+        "medico": f"{item.medico}\nCRM {item.crm_medico}",
+        "tipo": item.tipo_consulta,
+    }
+
+
+def divergencias(esperado: dict[str, str], na_tela: dict[str, str]) -> list[str]:
+    """Os campos em que a tela mostra algo diferente do esperado."""
+    return [
+        f"{campo}: esperado {valor!r}, na tela {na_tela.get(campo)!r}"
+        for campo, valor in esperado.items()
+        if na_tela.get(campo) != valor
+    ]
+
+
+class RoboAgendamento:
+    """Os passos na tela, como uma pessoa faria."""
+
+    def __init__(self, bot: WebBot, url_plataforma: str, protocolo: str, espera_segundos: float):
+        self.bot = bot
+        self.url = url_plataforma
+        self.protocolo = protocolo
+        self.espera_segundos = espera_segundos
+
+    # ---------- os passos que a execução usa ----------
+
+    def abrir_tela_de_agendamento(self) -> None:
+        """Carrega a tela do zero, com o formulário vazio; entra de novo se a sessão caiu."""
+        self.bot.browse(f"{self.url}/agendamento")
+        if "/agendamento" not in self.bot.driver.current_url:  # sem sessão, o site volta ao início
+            self._entrar_com_protocolo()
+
+    def ja_agendado(self, item: ItemFila) -> bool:
+        """Se a consulta do item já está na tabela "Consultas agendadas"."""
+        return linha_esperada(item) in self._linhas_da_tabela()
+
+    def agendar(self, item: ItemFila) -> None:
+        """Preenche, confere o popup e confirma; só aceita o sucesso com a consulta na tabela."""
+        self._preencher(item)
+        self._abrir_popup()
+        self._conferir_popup(item)
+        self._confirmar()
+        erro = self._mensagem_de_erro_do_servidor()
+        if erro:
+            raise ErroNaTela(f"a plataforma recusou o agendamento: {erro}")
+        if not self.ja_agendado(item):
+            raise ErroNaTela("a consulta não apareceu na tabela depois de confirmar")
+
+    # ---------- entrada ----------
+
+    def _entrar_com_protocolo(self) -> None:
+        self.bot.browse(self.url)
+        self._achar("btn-agendar-consulta", clicavel=True).click()
+        self._achar("#modal-protocolo.aberto", By.CSS_SELECTOR)
+        self._achar("input-protocolo").send_keys(self.protocolo)
+        self._achar("btn-validar-protocolo", clicavel=True).click()
+        self._esperar(EC.url_contains("/agendamento"), "o site não aceitou o protocolo")
+
+    # ---------- formulário ----------
+
+    def _preencher(self, item: ItemFila) -> None:
+        self._achar("paciente").send_keys(item.paciente)
+        # Com o navegador em português (ver app/navegador.py), os campos de data e
+        # hora esperam DD/MM/AAAA e 24 horas; basta digitar os números.
+        self._achar("data").send_keys(f"{item.data:%d%m%Y}")
+        self._achar("hora").send_keys(f"{item.hora:%H%M}")
+        self._escolher_medico(item.crm_medico)
+        self._escolher_tipo(item.tipo_consulta)
+
+    def _escolher_medico(self, crm: str) -> None:
+        """Filtra a lista pelo CRM e clica na opção daquele CRM."""
+        campo = self._achar("medico", clicavel=True)
+        campo.click()
+        campo.send_keys(crm)
+        self._achar(f'#lista-medico li[data-valor="{crm}"]', By.CSS_SELECTOR, clicavel=True).click()
+
+    def _escolher_tipo(self, descricao: str) -> None:
+        """Filtra a lista pela descrição e clica na opção de texto exato.
+
+        O filtro casa com pedaços do texto: "Consulta" traz também "Primeira
+        Consulta" e "Teleconsulta". Por isso a escolha é pelo texto inteiro.
+        """
+        campo = self._achar("tipo-consulta", clicavel=True)
+        campo.click()
+        campo.send_keys(descricao)
+        seletor = '#lista-tipo-consulta li[role="option"]'
+        self._achar(seletor, By.CSS_SELECTOR)
+        opcoes = self.bot.driver.find_elements(By.CSS_SELECTOR, seletor)
+        exatas = [opcao for opcao in opcoes if opcao.text.strip() == descricao]
+        if len(exatas) != 1:
+            raise ErroNaTela(f'o tipo de consulta "{descricao}" não está na lista')
+        exatas[0].click()
+
+    # ---------- popup ----------
+
+    def _abrir_popup(self) -> None:
+        self._achar("btn-agendar", clicavel=True).click()
+        try:
+            self._achar("#modal-confirmacao.aberto", By.CSS_SELECTOR)
+        except ErroNaTela:
+            raise ErroNaTela(f"o popup não abriu: {self._erros_dos_campos()}") from None
+
+    def _erros_dos_campos(self) -> str:
+        """As mensagens que a validação da tela pôs embaixo dos campos."""
+        mensagens = self.bot.driver.find_elements(By.CSS_SELECTOR, "[data-erro-de]")
+        erros = [mensagem.text for mensagem in mensagens if mensagem.text]
+        return "; ".join(erros) or "nenhuma mensagem na tela"
+
+    def _conferir_popup(self, item: ItemFila) -> None:
+        """Confere o resumo contra a fila; se algo divergir, cancela sem gravar."""
+        esperado = resumo_esperado(item)
+        na_tela = {campo: self._achar(f"resumo-{campo}").text for campo in esperado}
+        diferencas = divergencias(esperado, na_tela)
+        if diferencas:
+            self._achar("btn-cancelar", clicavel=True).click()
+            raise ErroNaTela("o resumo do popup não bate com a fila: " + "; ".join(diferencas))
+
+    def _confirmar(self) -> None:
+        """Confirma e espera a página nova que o servidor devolve."""
+        botao = self._achar("btn-confirmar", clicavel=True)
+        botao.click()
+        self._esperar(EC.staleness_of(botao), "a página não recarregou depois de confirmar")
+        self._esperar(
+            lambda driver: driver.execute_script("return document.readyState") == "complete",
+            "a página nova não terminou de carregar",
+        )
+
+    def _mensagem_de_erro_do_servidor(self) -> str | None:
+        alertas = self.bot.driver.find_elements(By.ID, "erro-formulario")
+        return alertas[0].text if alertas else None
+
+    # ---------- tabela ----------
+
+    def _linhas_da_tabela(self) -> list[LinhaTabela]:
+        # O script da página desenha a tabela enquanto ela carrega, e a navegação
+        # só termina depois do carregamento: aqui a tabela já está pronta.
+        linhas = []
+        for tr in self.bot.driver.find_elements(By.CSS_SELECTOR, "#tabela-agendamentos tbody tr"):
+            _, paciente, quando = tr.find_elements(By.TAG_NAME, "td")
+            nome, tipo = _texto_e_detalhe(paciente)
+            data_hora, medico = _texto_e_detalhe(quando)
+            linhas.append(LinhaTabela(nome, tipo, data_hora, medico))
+        return linhas
+
+    # ---------- esperas ----------
+
+    def _achar(self, seletor: str, by: str = By.ID, clicavel: bool = False) -> WebElement:
+        """O find_element do BotCity, que espera o elemento; lança erro em vez de devolver None."""
+        elemento = self.bot.find_element(
+            seletor,
+            by,
+            waiting_time=int(self.espera_segundos * 1000),
+            ensure_visible=True,
+            ensure_clickable=clicavel,
+        )
+        if elemento is None:
+            raise ErroNaTela(f"não apareceu na tela em {self.espera_segundos:g} s: {seletor}")
+        return elemento
+
+    def _esperar(self, condicao, mensagem: str) -> None:
+        """A espera explícita do Selenium, para o que o find_element do BotCity não cobre."""
+        try:
+            WebDriverWait(self.bot.driver, self.espera_segundos).until(condicao)
+        except TimeoutException:
+            raise ErroNaTela(mensagem) from None
+
+
+def _texto_e_detalhe(celula: WebElement) -> tuple[str, str]:
+    """Separa o texto da célula do detalhe que vem embaixo, num <small>."""
+    detalhe = celula.find_element(By.TAG_NAME, "small").get_attribute("textContent")
+    texto = celula.get_attribute("textContent").removesuffix(detalhe)
+    return texto.strip(), detalhe.strip()
