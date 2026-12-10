@@ -9,3 +9,15 @@ cada 30 minutos.
 Em construção. Este README será reescrito com as instruções de execução e as
 decisões técnicas.
 
+## Como rodar (primeira versão)
+
+Pré-requisitos: Python 3.14, [uv](https://docs.astral.sh/uv/) e Google Chrome.
+
+```sh
+cp .env.example .env     # e preencha o PROTOCOLO
+uv sync
+uv run python -m app     # uma execução: agenda os pendentes da fila
+uv run pytest            # os testes, sem navegador nem rede
+```
+
+O `python -m app` agenda de verdade na plataforma e tira os pacientes da fila.

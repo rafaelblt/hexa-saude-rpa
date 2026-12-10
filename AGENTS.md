@@ -7,8 +7,18 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 
 ## Estado
 
-Só a estrutura do projeto e a configuração. O robô, a API, o agendador e o
-banco ainda não existem.
+Primeira versão do robô, rodando pela linha de comando (`uv run python -m app`).
+Ainda sem a API, o agendador e o banco.
+
+## Onde está cada coisa
+
+- `app/config.py`: a configuração, lida do ambiente e do `.env`.
+- `app/fila.py`: o cliente da API da fila (pendentes e remover).
+- `app/navegador.py`: abre o Chrome pelo BotCity, com o idioma e o driver.
+- `app/robo.py`: os passos na tela de agendamento e o que ela deve mostrar.
+- `app/execucao.py`: percorre a fila e decide o status de cada paciente.
+- `tests/`: testes sem navegador nem rede (`uv run pytest`). Estilo:
+  `uv run ruff check .` e `uv run ruff format .`.
 
 ## Como trabalhar
 
