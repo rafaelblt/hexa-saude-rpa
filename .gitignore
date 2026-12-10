@@ -1,0 +1,16 @@
+# Configuração local: protocolo, URLs e banco
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Gerados na execução
+*.db
+*.sqlite3
+logs/
+evidencias/
