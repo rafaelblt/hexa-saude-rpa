@@ -1,0 +1,85 @@
+from datetime import date, time
+
+import httpx
+import pytest
+
+from app.fila import ClienteFila, ErroFila, ItemJaRemovido
+
+PROTOCOLO = "00000000-0000-0000-0000-000000000000"
+ROTA = f"/api/listagem-paciente-candidato/{PROTOCOLO}"
+
+ITEM_DA_API = {
+    "Ordem": 1,
+    "Paciente": "Kauã Exemplo",
+    "Data": "2027-02-22",
+    "Hora": "09:00",
+    "CrmMedico": "123456-SP",
+    "Medico": "Dra. Helena Martins",
+    "TipoConsulta": "Retorno",
+    "Removido": False,
+    "RemovidoEm": None,
+}
+
+
+def cliente(responder) -> ClienteFila:
+    """Um ClienteFila que fala com uma API falsa, sem rede."""
+    transporte = httpx.MockTransport(responder)
+    http = httpx.Client(base_url="https://plataforma.teste", transport=transporte)
+    return ClienteFila(http, PROTOCOLO)
+
+
+def responde(status: int, **corpo):
+    return lambda request: httpx.Response(status, **corpo)
+
+
+def test_pendentes_converte_os_itens_da_api():
+    def responder(request):
+        assert (request.method, request.url.path) == ("GET", ROTA)
+        return httpx.Response(200, json={"Itens": [ITEM_DA_API]})
+
+    [item] = cliente(responder).pendentes()
+
+    assert item.ordem == 1
+    assert item.paciente == "Kauã Exemplo"
+    assert item.data == date(2027, 2, 22)
+    assert item.hora == time(9, 0)
+    assert item.crm_medico == "123456-SP"
+    assert item.medico == "Dra. Helena Martins"
+    assert item.tipo_consulta == "Retorno"
+
+
+def test_remover_chama_a_rota_do_item():
+    chamadas = []
+
+    def responder(request):
+        chamadas.append((request.method, request.url.path))
+        return httpx.Response(200, json=ITEM_DA_API | {"Removido": True})
+
+    cliente(responder).remover(1)
+
+    assert chamadas == [("PUT", f"{ROTA}/remover/1")]
+
+
+def test_remover_item_que_ja_saiu_lanca_item_ja_removido():
+    responder = responde(409, json={"Mensagem": "Item 1 já foi removido"})
+
+    with pytest.raises(ItemJaRemovido, match="Item 1 já foi removido"):
+        cliente(responder).remover(1)
+
+
+@pytest.mark.parametrize("status", [404, 422, 500])
+def test_erro_da_api_vira_erro_fila_com_a_mensagem(status):
+    responder = responde(status, json={"Mensagem": "Protocolo não encontrado"})
+
+    with pytest.raises(ErroFila, match=f"HTTP {status}: Protocolo não encontrado"):
+        cliente(responder).pendentes()
+
+
+def test_erro_sem_json_usa_o_corpo_e_nao_mostra_a_url():
+    responder = responde(502, text="Bad Gateway")
+
+    with pytest.raises(ErroFila) as erro:
+        cliente(responder).pendentes()
+
+    assert str(erro.value) == "HTTP 502: Bad Gateway"
+    assert PROTOCOLO not in str(erro.value)
