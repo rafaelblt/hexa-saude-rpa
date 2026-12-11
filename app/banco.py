@@ -7,7 +7,7 @@ Entidade. O mesmo código serve ao SQLite e ao PostgreSQL: só muda a DATABASE_U
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Text, TypeDecorator, create_engine
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Text, TypeDecorator, create_engine
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -86,6 +86,19 @@ class Execucao(Base):
     Itens: Mapped[list[ExecucaoItem]] = relationship(
         cascade="all, delete-orphan", order_by="ExecucaoItem.Ordem"
     )
+
+
+# Uma execução por vez: um índice único que só vale para as linhas EM_ANDAMENTO.
+# O banco recusa a segunda execução em andamento, mesmo que as duas cheguem no
+# mesmo instante; as que já terminaram ficam fora do índice e não se repetem nele.
+_em_andamento = Execucao.Status == StatusExecucao.EM_ANDAMENTO
+Index(
+    "UmaExecucaoEmAndamento",
+    Execucao.Status,
+    unique=True,
+    sqlite_where=_em_andamento,
+    postgresql_where=_em_andamento,
+)
 
 
 class ExecucaoItem(Base):

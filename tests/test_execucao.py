@@ -4,7 +4,13 @@ import pytest
 
 from app.banco import Execucao, OrigemExecucao, StatusExecucao, StatusItem, abrir_banco
 from app.erros import FalhaDefinitiva, FalhaPassageira
-from app.execucao import ResultadoItem, iniciar_execucao, rodar_execucao, status_da_execucao
+from app.execucao import (
+    ExecucaoEmAndamento,
+    ResultadoItem,
+    iniciar_execucao,
+    rodar_execucao,
+    status_da_execucao,
+)
 from app.fila import FilaIndisponivel, ItemJaRemovido
 from tests.exemplos import item_exemplo
 
@@ -267,6 +273,17 @@ def test_interrupcao_fecha_a_execucao_e_mantem_os_pacientes_ja_gravados():
             "execução interrompida",
         )
         assert [item.Ordem for item in execucao.Itens] == [1]
+
+
+def test_uma_execucao_por_vez():
+    sessoes = abrir_banco("sqlite://")
+    primeira = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
+
+    with pytest.raises(ExecucaoEmAndamento):
+        iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+
+    rodar_execucao(sessoes, primeira, FilaFalsa([], []), lambda: nullcontext(RoboFalso([])))
+    assert iniciar_execucao(sessoes, OrigemExecucao.MANUAL) == primeira + 1
 
 
 def test_tentativas_menor_que_1_vira_falha_da_execucao():

@@ -4,7 +4,9 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.exc import StatementError
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError, StatementError
+from sqlalchemy.schema import CreateIndex
 
 from app.banco import (
     Execucao,
@@ -86,3 +88,34 @@ def test_abrir_de_novo_mantem_o_que_ja_estava_gravado(tmp_path):
 
     with abrir_banco(url)() as sessao:
         assert sessao.scalar(select(func.count()).select_from(Execucao)) == 1
+
+
+def test_so_uma_execucao_em_andamento_por_vez():
+    sessoes = abrir_banco("sqlite://")
+    with sessoes.begin() as sessao:
+        sessao.add(nova_execucao())
+
+    with pytest.raises(IntegrityError), sessoes.begin() as sessao:
+        sessao.add(nova_execucao())
+
+
+def test_execucoes_terminadas_nao_contam_para_a_regra():
+    sessoes = abrir_banco("sqlite://")
+    with sessoes.begin() as sessao:
+        sessao.add(nova_execucao(Status=StatusExecucao.SUCESSO))
+        sessao.add(nova_execucao(Status=StatusExecucao.SUCESSO))
+        sessao.add(nova_execucao())
+
+    with sessoes() as sessao:
+        assert sessao.scalar(select(func.count()).select_from(Execucao)) == 3
+
+
+def test_a_regra_tambem_vale_no_postgresql():
+    # Sem o WHERE, o índice valeria para todos os status, e a segunda execução com
+    # SUCESSO seria recusada. Os testes rodam no SQLite; aqui se confere o SQL do
+    # PostgreSQL.
+    [indice] = Execucao.__table__.indexes
+    sql = str(CreateIndex(indice).compile(dialect=postgresql.dialect()))
+
+    assert sql.startswith('CREATE UNIQUE INDEX "UmaExecucaoEmAndamento"')
+    assert sql.endswith("""WHERE "Status" = 'EM_ANDAMENTO'""")

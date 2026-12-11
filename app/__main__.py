@@ -7,7 +7,7 @@ import httpx
 
 from app.banco import ExecucaoItem, OrigemExecucao, StatusExecucao, abrir_banco
 from app.config import Configuracao
-from app.execucao import iniciar_execucao, rodar_execucao
+from app.execucao import ExecucaoEmAndamento, iniciar_execucao, rodar_execucao
 from app.fila import ClienteFila
 from app.robo import abrir_robo
 
@@ -23,8 +23,12 @@ def main() -> int:
     sessoes = abrir_banco(config.database_url)
     with httpx.Client(base_url=config.url_plataforma, timeout=config.espera_segundos) as http:
         fila = ClienteFila(http, config.protocolo)
-        # Pedida por alguém, como pela API: origem MANUAL.
-        id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+        try:
+            # Pedida por alguém, como pela API: origem MANUAL.
+            id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+        except ExecucaoEmAndamento as erro:
+            print(f"Execução recusada: {erro}. Tente de novo quando ela terminar.")
+            return 1
         execucao = rodar_execucao(
             sessoes, id_execucao, fila, lambda: abrir_robo(config), config.tentativas
         )

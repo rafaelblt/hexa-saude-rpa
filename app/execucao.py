@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.banco import Execucao, ExecucaoItem, OrigemExecucao, StatusExecucao, StatusItem
@@ -43,11 +44,22 @@ class Robo(Protocol):
 AbrirRobo = Callable[[], AbstractContextManager[Robo]]
 
 
+class ExecucaoEmAndamento(Exception):
+    """Já há uma execução em andamento, e a nova foi recusada."""
+
+
 def iniciar_execucao(sessoes: sessionmaker[Session], origem: OrigemExecucao) -> int:
-    """Registra uma execução EM_ANDAMENTO e devolve o IDExecucao."""
+    """Registra uma execução EM_ANDAMENTO e devolve o IDExecucao.
+
+    Uma execução por vez: se já houver uma em andamento, o banco recusa a nova, pelo
+    índice UmaExecucaoEmAndamento, e ela não é registrada.
+    """
     execucao = Execucao(Origem=origem, Status=StatusExecucao.EM_ANDAMENTO, IniciadoEm=_agora())
-    with sessoes.begin() as sessao:
-        sessao.add(execucao)
+    try:
+        with sessoes.begin() as sessao:
+            sessao.add(execucao)
+    except IntegrityError:  # o único jeito de este insert violar uma regra do banco
+        raise ExecucaoEmAndamento("já há uma execução em andamento") from None
     log.info("Execução %d: iniciada, origem %s", execucao.IDExecucao, origem)
     return execucao.IDExecucao
 

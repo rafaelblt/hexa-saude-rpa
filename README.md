@@ -45,6 +45,9 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
 - **Execução que não chega ao fim:** se a fila não responde, o navegador não
   abre ou o processo é interrompido, a execução termina com `FALHA` e o motivo
   em `MensagemErro`. Os pacientes já processados continuam registrados.
+- **Uma execução por vez:** quem garante é o banco, com um índice único que só
+  vale para as execuções `EM_ANDAMENTO`. Uma segunda execução é recusada, mesmo
+  que as duas sejam pedidas no mesmo instante, e a recusada não é registrada.
 - **Datas e horas:** guardadas em UTC.
 - **Estrutura do banco:** criada pelo `create_all` do SQLAlchemy ao abrir o
   banco, que só cria as tabelas que faltam. Sem migrations.
