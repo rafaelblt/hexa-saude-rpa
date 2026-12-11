@@ -7,10 +7,12 @@ from pathlib import Path
 import pytest
 from selenium.common.exceptions import InvalidSessionIdException, WebDriverException
 
+from app.config import Configuracao
 from app.robo import (
     LinhaTabela,
     RoboAgendamento,
     TelaNaoRespondeu,
+    abrir_robo,
     divergencias,
     linha_esperada,
     resumo_esperado,
@@ -110,3 +112,39 @@ def test_capturar_tela_nunca_lanca_erro(tmp_path):
     bot = BotFalso(driver=DriverFalso(erro=WebDriverException("chrome not reachable")))
 
     assert robo_com(bot, tmp_path).capturar_tela("ordem-3") is None
+
+
+class BotQueFecha:
+    def __init__(self, erro_ao_fechar=None):
+        self.fechou = False
+        self.erro_ao_fechar = erro_ao_fechar
+
+    def stop_browser(self):
+        self.fechou = True
+        if self.erro_ao_fechar:
+            raise self.erro_ao_fechar
+
+
+def config_de_teste():
+    return Configuracao(url_plataforma="https://plataforma.teste", protocolo="protocolo")
+
+
+def test_abrir_robo_fecha_o_navegador_mesmo_depois_de_um_erro(monkeypatch):
+    bot = BotQueFecha()
+    monkeypatch.setattr("app.robo.abrir_navegador", lambda config: bot)
+
+    with pytest.raises(KeyError), abrir_robo(config_de_teste()) as robo:
+        assert robo.bot is bot
+        raise KeyError("defeito")
+
+    assert bot.fechou
+
+
+def test_navegador_que_nao_fecha_nao_vira_erro(monkeypatch):
+    bot = BotQueFecha(erro_ao_fechar=WebDriverException("chrome not reachable"))
+    monkeypatch.setattr("app.robo.abrir_navegador", lambda config: bot)
+
+    with abrir_robo(config_de_teste()):
+        pass  # os pacientes já foram registrados; o problema ao fechar só vai para o log
+
+    assert bot.fechou

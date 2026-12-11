@@ -1,21 +1,26 @@
+from contextlib import contextmanager, nullcontext
+
 import pytest
 
-from app.banco import StatusExecucao, StatusItem
+from app.banco import Execucao, OrigemExecucao, StatusExecucao, StatusItem, abrir_banco
 from app.erros import FalhaDefinitiva, FalhaPassageira
-from app.execucao import ResultadoItem, executar, status_da_execucao
-from app.fila import ItemJaRemovido
+from app.execucao import ResultadoItem, iniciar_execucao, rodar_execucao, status_da_execucao
+from app.fila import FilaIndisponivel, ItemJaRemovido
 from tests.exemplos import item_exemplo
 
 
 class FilaFalsa:
-    """A fila em memória. Anota em `eventos` cada remoção."""
+    """A fila em memória. Anota em `eventos` cada remoção; com `erro`, não responde."""
 
-    def __init__(self, itens, eventos, ja_removidos=()):
+    def __init__(self, itens, eventos, ja_removidos=(), erro=None):
         self.itens = itens
         self.eventos = eventos
         self.ja_removidos = set(ja_removidos)
+        self.erro = erro
 
     def pendentes(self):
+        if self.erro:
+            raise self.erro
         return list(self.itens)
 
     def remover(self, ordem):
@@ -59,6 +64,24 @@ class RoboQueConfirmaEDemora(RoboFalso):
     def agendar(self, item):
         super().agendar(item)
         raise FalhaPassageira("a página não recarregou depois de confirmar")
+
+
+def rodar(fila, robo, tentativas=1, abrir_robo=None) -> Execucao:
+    """Uma execução completa num banco em memória, que nasce vazio."""
+    sessoes = abrir_banco("sqlite://")
+    id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+    abrir_robo = abrir_robo or (lambda: nullcontext(robo))
+    return rodar_execucao(sessoes, id_execucao, fila, abrir_robo, tentativas)
+
+
+def executar(fila, robo, tentativas=1) -> list[ResultadoItem]:
+    """Roda a execução e devolve os pacientes como ficaram gravados no banco."""
+    return [
+        ResultadoItem(
+            i.Ordem, i.Paciente, i.Status, i.Tentativas, i.MensagemErro, i.EvidenciaCaminho
+        )
+        for i in rodar(fila, robo, tentativas).Itens
+    ]
 
 
 def test_agenda_cada_paciente_e_so_depois_tira_da_fila():
@@ -171,16 +194,86 @@ def test_item_que_ja_tinha_saido_da_fila_nao_vira_falha():
     assert resultado.status == StatusItem.SUCESSO
 
 
-def test_fila_vazia_nao_faz_nada():
+def test_registra_a_execucao_com_a_duracao_e_os_totais():
+    eventos = []
+    fila = FilaFalsa([item_exemplo(1), item_exemplo(2), item_exemplo(3)], eventos)
+    robo = RoboFalso(eventos, ja_agendados={2}, erros={3: [FalhaDefinitiva("recusou")]})
+
+    execucao = rodar(fila, robo)
+
+    assert (execucao.Origem, execucao.Status) == (
+        OrigemExecucao.MANUAL,
+        StatusExecucao.SUCESSO_PARCIAL,
+    )
+    # O IGNORADO entra no total de itens, mas não é sucesso nem falha.
+    assert (execucao.TotalItens, execucao.TotalSucesso, execucao.TotalFalha) == (3, 1, 1)
+    assert execucao.FinalizadoEm >= execucao.IniciadoEm
+    assert execucao.DuracaoSegundos == (execucao.FinalizadoEm - execucao.IniciadoEm).total_seconds()
+    assert execucao.MensagemErro is None
+    assert all(item.ProcessadoEm for item in execucao.Itens)
+
+
+def test_fila_vazia_termina_com_sucesso_sem_abrir_o_navegador():
     eventos = []
 
-    assert executar(FilaFalsa([], eventos), RoboFalso(eventos)) == []
+    @contextmanager
+    def abrir_robo():
+        eventos.append("abriu o navegador")
+        yield RoboFalso(eventos)
+
+    execucao = rodar(FilaFalsa([], eventos), None, abrir_robo=abrir_robo)
+
     assert eventos == []
+    assert (execucao.Status, execucao.TotalItens) == (StatusExecucao.SUCESSO, 0)
 
 
-def test_tentativas_precisa_ser_pelo_menos_1():
-    with pytest.raises(ValueError):
-        executar(FilaFalsa([], []), RoboFalso([]), tentativas=0)
+def test_fila_que_nao_responde_vira_falha_da_execucao():
+    fila = FilaFalsa([], [], erro=FilaIndisponivel("a API da fila não respondeu (ConnectTimeout)"))
+
+    execucao = rodar(fila, RoboFalso([]))
+
+    assert execucao.Status == StatusExecucao.FALHA
+    assert execucao.MensagemErro == (
+        "não deu para ler a fila: a API da fila não respondeu (ConnectTimeout)"
+    )
+    assert execucao.FinalizadoEm is not None
+
+
+def test_navegador_que_nao_abre_vira_falha_da_execucao():
+    def abrir_robo():
+        raise RuntimeError("o chromedriver não foi encontrado")
+
+    execucao = rodar(FilaFalsa([item_exemplo(1)], []), None, abrir_robo=abrir_robo)
+
+    assert execucao.Status == StatusExecucao.FALHA
+    assert execucao.MensagemErro == "erro inesperado: o chromedriver não foi encontrado"
+    assert execucao.Itens == []
+
+
+def test_interrupcao_fecha_a_execucao_e_mantem_os_pacientes_ja_gravados():
+    eventos = []
+    fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
+    robo = RoboFalso(eventos, erros={2: [KeyboardInterrupt()]})
+    sessoes = abrir_banco("sqlite://")
+    id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+
+    with pytest.raises(KeyboardInterrupt):
+        rodar_execucao(sessoes, id_execucao, fila, lambda: nullcontext(robo))
+
+    with sessoes() as sessao:
+        execucao = sessao.get(Execucao, id_execucao)
+        assert (execucao.Status, execucao.MensagemErro) == (
+            StatusExecucao.FALHA,
+            "execução interrompida",
+        )
+        assert [item.Ordem for item in execucao.Itens] == [1]
+
+
+def test_tentativas_menor_que_1_vira_falha_da_execucao():
+    execucao = rodar(FilaFalsa([], []), RoboFalso([]), tentativas=0)
+
+    assert execucao.Status == StatusExecucao.FALHA
+    assert execucao.MensagemErro == "erro inesperado: tentativas deve ser pelo menos 1"
 
 
 @pytest.mark.parametrize(
@@ -194,8 +287,4 @@ def test_tentativas_precisa_ser_pelo_menos_1():
     ],
 )
 def test_status_da_execucao(status_dos_itens, esperado):
-    resultados = [
-        ResultadoItem(i, f"Paciente {i}", s, tentativas=1) for i, s in enumerate(status_dos_itens)
-    ]
-
-    assert status_da_execucao(resultados) == esperado
+    assert status_da_execucao(status_dos_itens) == esperado

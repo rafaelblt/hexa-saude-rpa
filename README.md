@@ -26,3 +26,25 @@ Se um paciente falha por lentidão ou rede, o robô tenta de novo, até
 `TENTATIVAS` vezes. Uma recusa da plataforma não ganha nova tentativa, porque
 se repetiria. Cada paciente que falha deixa um print da tela em `evidencias/`,
 que fica fora do Git porque a tela mostra o protocolo.
+
+Cada execução fica registrada no banco da `DATABASE_URL`, por padrão o arquivo
+SQLite `hexa-saude.db`: a execução quando começa, cada paciente assim que
+termina e, no fim, a duração, os totais e o status.
+
+## Premissas
+
+O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
+
+- **Linha de comando:** a execução pedida pelo `python -m app` é registrada com
+  a origem `MANUAL`, como a pedida pela API.
+- **Fila vazia:** a execução termina com `SUCESSO` e `TotalItens` 0, sem abrir o
+  navegador.
+- **`IGNORADO`:** o paciente cuja consulta já estava na tabela, de uma execução
+  que caiu antes de tirá-lo da fila; o robô só o tira da fila. Ele entra em
+  `TotalItens`, mas não em `TotalSucesso` nem em `TotalFalha`.
+- **Execução que não chega ao fim:** se a fila não responde, o navegador não
+  abre ou o processo é interrompido, a execução termina com `FALHA` e o motivo
+  em `MensagemErro`. Os pacientes já processados continuam registrados.
+- **Datas e horas:** guardadas em UTC.
+- **Estrutura do banco:** criada pelo `create_all` do SQLAlchemy ao abrir o
+  banco, que só cria as tabelas que faltam. Sem migrations.

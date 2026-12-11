@@ -5,15 +5,11 @@ import sys
 
 import httpx
 
-from app.banco import StatusExecucao
+from app.banco import ExecucaoItem, OrigemExecucao, StatusExecucao, abrir_banco
 from app.config import Configuracao
-from app.erros import FalhaDefinitiva, FalhaPassageira
-from app.execucao import ResultadoItem, executar, status_da_execucao
+from app.execucao import iniciar_execucao, rodar_execucao
 from app.fila import ClienteFila
-from app.navegador import abrir_navegador
-from app.robo import RoboAgendamento
-
-log = logging.getLogger("app")
+from app.robo import abrir_robo
 
 
 def main() -> int:
@@ -24,39 +20,30 @@ def main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     config = Configuracao()
+    sessoes = abrir_banco(config.database_url)
     with httpx.Client(base_url=config.url_plataforma, timeout=config.espera_segundos) as http:
         fila = ClienteFila(http, config.protocolo)
-        bot = abrir_navegador(config)
-        try:
-            robo = RoboAgendamento(
-                bot,
-                config.url_plataforma,
-                config.protocolo,
-                config.espera_segundos,
-                config.pasta_evidencias,
-            )
-            resultados = executar(fila, robo, config.tentativas)
-        except (FalhaDefinitiva, FalhaPassageira) as erro:  # a fila não respondeu
-            log.error("Execução: FALHA ao ler a fila: %s", erro)
-            return 1
-        finally:
-            bot.stop_browser()
+        # Pedida por alguém, como pela API: origem MANUAL.
+        id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+        execucao = rodar_execucao(
+            sessoes, id_execucao, fila, lambda: abrir_robo(config), config.tentativas
+        )
 
-    status = status_da_execucao(resultados)
-    for resultado in resultados:
-        print(_resumo(resultado))
-    print(f"Execução: {status}")
-    return 0 if status == StatusExecucao.SUCESSO else 1
+    for item in execucao.Itens:
+        print(_resumo(item))
+    print(f"Execução {execucao.IDExecucao}: {execucao.Status} em {execucao.DuracaoSegundos:.1f} s")
+    if execucao.MensagemErro:
+        print(f"  ({execucao.MensagemErro})")
+    return 0 if execucao.Status == StatusExecucao.SUCESSO else 1
 
 
-def _resumo(resultado: ResultadoItem) -> str:
+def _resumo(item: ExecucaoItem) -> str:
     """Ordem, status, tentativas e paciente; a mensagem e o print, se houver."""
-    r = resultado
-    linha = f"{r.ordem:>2}  {r.status:<9} {r.tentativas}x  {r.paciente}"
-    if r.mensagem:
-        linha += f"  ({r.mensagem})"
-    if r.evidencia:
-        linha += f"\n    print: {r.evidencia}"
+    linha = f"{item.Ordem:>2}  {item.Status:<9} {item.Tentativas}x  {item.Paciente}"
+    if item.MensagemErro:
+        linha += f"  ({item.MensagemErro})"
+    if item.EvidenciaCaminho:
+        linha += f"\n    print: {item.EvidenciaCaminho}"
     return linha
 
 

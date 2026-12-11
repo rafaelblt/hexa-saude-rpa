@@ -1,6 +1,8 @@
 """O robô na tela de agendamento: entra, confere a tabela, preenche e confirma."""
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -11,8 +13,10 @@ from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
+from app.config import Configuracao
 from app.erros import FalhaDefinitiva, FalhaPassageira
 from app.fila import ItemFila
+from app.navegador import abrir_navegador
 
 log = logging.getLogger(__name__)
 
@@ -270,6 +274,25 @@ class RoboAgendamento:
             WebDriverWait(self.bot.driver, self.espera_segundos).until(condicao)
         except TimeoutException:
             raise TelaNaoRespondeu(mensagem) from None
+
+
+@contextmanager
+def abrir_robo(config: Configuracao) -> Iterator[RoboAgendamento]:
+    """Abre o Chrome e entrega o robô; no fim, fecha o Chrome, mesmo depois de um erro."""
+    bot = abrir_navegador(config)
+    try:
+        yield RoboAgendamento(
+            bot,
+            config.url_plataforma,
+            config.protocolo,
+            config.espera_segundos,
+            config.pasta_evidencias,
+        )
+    finally:
+        try:
+            bot.stop_browser()
+        except Exception as erro:  # o Chrome já tinha caído; os pacientes já estão registrados
+            log.warning("Não deu para fechar o navegador: %s", _primeira_linha(str(erro)))
 
 
 def _primeira_linha(texto: str) -> str:

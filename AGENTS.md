@@ -7,8 +7,8 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 
 ## Estado
 
-Primeira versão do robô, rodando pela linha de comando (`uv run python -m app`).
-Ainda sem a API, o agendador e o banco.
+O robô roda pela linha de comando (`uv run python -m app`) e registra cada
+execução no banco. Ainda sem a API e o agendador.
 
 ## Onde está cada coisa
 
@@ -18,8 +18,10 @@ Ainda sem a API, o agendador e o banco.
 - `app/erros.py`: as falhas definitivas e passageiras, que guiam as novas tentativas.
 - `app/fila.py`: o cliente da API da fila (pendentes e remover).
 - `app/navegador.py`: abre o Chrome pelo BotCity, com o idioma e o driver.
-- `app/robo.py`: os passos na tela de agendamento e o que ela deve mostrar.
-- `app/execucao.py`: percorre a fila e decide o status de cada paciente.
+- `app/robo.py`: os passos na tela de agendamento, o que ela deve mostrar e o
+  `abrir_robo`, que abre e fecha o Chrome em volta do robô.
+- `app/execucao.py`: inicia uma execução, percorre a fila, decide o status de
+  cada paciente e registra tudo no banco.
 - `tests/`: testes sem navegador nem rede.
 - `.github/workflows/ci.yml`: o CI, que roda as mesmas checagens a cada push.
 
