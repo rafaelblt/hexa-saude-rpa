@@ -5,9 +5,10 @@ import sys
 
 import httpx
 
+from app.banco import StatusExecucao
 from app.config import Configuracao
 from app.erros import FalhaDefinitiva, FalhaPassageira
-from app.execucao import ResultadoItem, StatusExecucao, executar, status_da_execucao
+from app.execucao import ResultadoItem, executar, status_da_execucao
 from app.fila import ClienteFila
 from app.navegador import abrir_navegador
 from app.robo import RoboAgendamento

@@ -11,6 +11,7 @@ dependencies = [
     # O BotCity importa o undetected-chromedriver, que ainda usa o distutils,
     # removido do Python 3.12; o setuptools traz um substituto.
     "setuptools>=84.2.1",
+    "sqlalchemy>=2.1.10",
 ]
 
 [tool.pytest.ini_options]
@@ -33,6 +34,12 @@ name = "A execução não depende da tela: recebe o robô pronto e é testada se
 type = "forbidden"
 source_modules = ["app.execucao"]
 forbidden_modules = ["app.robo", "app.navegador", "botcity", "selenium"]
+
+[[tool.importlinter.contracts]]
+name = "O banco é a base: guarda as execuções sem conhecer a fila, a tela nem a execução"
+type = "forbidden"
+source_modules = ["app.banco"]
+forbidden_modules = ["app.execucao", "app.fila", "app.robo", "app.navegador", "botcity", "selenium"]
 
 [dependency-groups]
 dev = [

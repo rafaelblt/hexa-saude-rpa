@@ -1,13 +1,8 @@
 import pytest
 
+from app.banco import StatusExecucao, StatusItem
 from app.erros import FalhaDefinitiva, FalhaPassageira
-from app.execucao import (
-    ResultadoItem,
-    StatusExecucao,
-    StatusItem,
-    executar,
-    status_da_execucao,
-)
+from app.execucao import ResultadoItem, executar, status_da_execucao
 from app.fila import ItemJaRemovido
 from tests.exemplos import item_exemplo
 

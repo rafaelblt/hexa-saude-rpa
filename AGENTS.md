@@ -13,6 +13,8 @@ Ainda sem a API, o agendador e o banco.
 ## Onde está cada coisa
 
 - `app/config.py`: a configuração, lida do ambiente e do `.env`.
+- `app/banco.py`: o modelo de dados do enunciado (`Execucao`, `ExecucaoItem` e as
+  enumerações) e a conexão com o banco.
 - `app/erros.py`: as falhas definitivas e passageiras, que guiam as novas tentativas.
 - `app/fila.py`: o cliente da API da fila (pendentes e remover).
 - `app/navegador.py`: abre o Chrome pelo BotCity, com o idioma e o driver.

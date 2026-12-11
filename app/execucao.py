@@ -2,26 +2,13 @@
 
 import logging
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Protocol
 
+from app.banco import StatusExecucao, StatusItem
 from app.erros import FalhaDefinitiva, FalhaPassageira
 from app.fila import ItemFila, ItemJaRemovido
 
 log = logging.getLogger(__name__)
-
-
-class StatusItem(StrEnum):
-    SUCESSO = "SUCESSO"
-    FALHA = "FALHA"
-    IGNORADO = "IGNORADO"  # a consulta já estava agendada; o item só saiu da fila
-
-
-class StatusExecucao(StrEnum):
-    EM_ANDAMENTO = "EM_ANDAMENTO"
-    SUCESSO = "SUCESSO"
-    SUCESSO_PARCIAL = "SUCESSO_PARCIAL"
-    FALHA = "FALHA"
 
 
 @dataclass(frozen=True)
