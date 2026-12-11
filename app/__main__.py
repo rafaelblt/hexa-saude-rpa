@@ -6,10 +6,13 @@ import sys
 import httpx
 
 from app.config import Configuracao
-from app.execucao import StatusExecucao, executar, status_da_execucao
+from app.erros import FalhaDefinitiva, FalhaPassageira
+from app.execucao import ResultadoItem, StatusExecucao, executar, status_da_execucao
 from app.fila import ClienteFila
 from app.navegador import abrir_navegador
 from app.robo import RoboAgendamento
+
+log = logging.getLogger("app")
 
 
 def main() -> int:
@@ -27,16 +30,27 @@ def main() -> int:
             robo = RoboAgendamento(
                 bot, config.url_plataforma, config.protocolo, config.espera_segundos
             )
-            resultados = executar(fila, robo)
+            resultados = executar(fila, robo, config.tentativas)
+        except (FalhaDefinitiva, FalhaPassageira) as erro:  # a fila não respondeu
+            log.error("Execução: FALHA ao ler a fila: %s", erro)
+            return 1
         finally:
             bot.stop_browser()
 
     status = status_da_execucao(resultados)
     for resultado in resultados:
-        detalhe = f"  ({resultado.mensagem})" if resultado.mensagem else ""
-        print(f"{resultado.ordem:>2}  {resultado.status:<9} {resultado.paciente}{detalhe}")
+        print(_resumo(resultado))
     print(f"Execução: {status}")
     return 0 if status == StatusExecucao.SUCESSO else 1
+
+
+def _resumo(resultado: ResultadoItem) -> str:
+    """Ordem, status, tentativas e paciente; a mensagem, se houver."""
+    r = resultado
+    linha = f"{r.ordem:>2}  {r.status:<9} {r.tentativas}x  {r.paciente}"
+    if r.mensagem:
+        linha += f"  ({r.mensagem})"
+    return linha
 
 
 if __name__ == "__main__":

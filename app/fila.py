@@ -5,6 +5,8 @@ from datetime import date, time
 
 import httpx
 
+from app.erros import FalhaDefinitiva, FalhaPassageira
+
 
 @dataclass(frozen=True)
 class ItemFila:
@@ -32,12 +34,16 @@ class ItemFila:
         )
 
 
-class ErroFila(Exception):
-    """A API da fila respondeu com erro."""
+class ErroFila(FalhaDefinitiva):
+    """A API da fila recusou o pedido (4xx); repetir dá no mesmo."""
 
 
 class ItemJaRemovido(ErroFila):
     """O item já tinha saído da fila (HTTP 409)."""
+
+
+class FilaIndisponivel(FalhaPassageira):
+    """A API da fila não respondeu, ou deu erro no servidor (5xx); pode passar sozinho."""
 
 
 class ClienteFila:
@@ -48,19 +54,34 @@ class ClienteFila:
         self._rota = f"/api/listagem-paciente-candidato/{protocolo}"
 
     def pendentes(self) -> list[ItemFila]:
-        resposta = self._http.get(self._rota)
+        resposta = self._chamar("GET", self._rota)
         _verificar(resposta)
         return [ItemFila.da_api(dados) for dados in resposta.json()["Itens"]]
 
     def remover(self, ordem: int) -> None:
-        resposta = self._http.put(f"{self._rota}/remover/{ordem}")
+        resposta = self._chamar("PUT", f"{self._rota}/remover/{ordem}")
         if resposta.status_code == 409:
             raise ItemJaRemovido(_mensagem(resposta))
         _verificar(resposta)
 
+    def _chamar(self, metodo: str, rota: str) -> httpx.Response:
+        try:
+            return self._http.request(metodo, rota)
+        except httpx.TransportError as erro:  # sem resposta: conexão, DNS, tempo esgotado
+            # Só o nome do erro: a mensagem completa poderia trazer a URL, que contém o protocolo.
+            raise FilaIndisponivel(f"a API da fila não respondeu ({type(erro).__name__})") from None
+
 
 def _verificar(resposta: httpx.Response) -> None:
-    # A mensagem de erro nunca leva a URL, que contém o protocolo.
+    """Os erros da API, um a um. A mensagem nunca leva a URL, que contém o protocolo.
+
+    - 404 (protocolo ou item inexistente) e 422 (pedido inválido) se repetiriam:
+      ErroFila, sem nova tentativa.
+    - 409 (item já removido) é tratado em remover, porque não é falha.
+    - 5xx é o servidor com problema, que pode passar: FilaIndisponivel.
+    """
+    if resposta.is_server_error:
+        raise FilaIndisponivel(f"HTTP {resposta.status_code}: {_mensagem(resposta)}")
     if resposta.is_error:
         raise ErroFila(f"HTTP {resposta.status_code}: {_mensagem(resposta)}")
 

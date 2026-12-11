@@ -13,6 +13,7 @@ Ainda sem a API, o agendador e o banco.
 ## Onde está cada coisa
 
 - `app/config.py`: a configuração, lida do ambiente e do `.env`.
+- `app/erros.py`: as falhas definitivas e passageiras, que guiam as novas tentativas.
 - `app/fila.py`: o cliente da API da fila (pendentes e remover).
 - `app/navegador.py`: abre o Chrome pelo BotCity, com o idioma e o driver.
 - `app/robo.py`: os passos na tela de agendamento e o que ela deve mostrar.
@@ -44,6 +45,11 @@ robô pronto, e por isso é testada com um robô falso.
 - Primeiro um robô funcional e confiável; depois os diferenciais.
 - O robô preenche a tela, como uma pessoa. Nunca grave agendamentos chamando
   `POST /agendamento` direto.
+- Falhas: a tela e a fila traduzem o que recebem em `FalhaDefinitiva` (uma
+  recusa, que se repetiria) ou `FalhaPassageira` (lentidão ou rede, que ganha
+  nova tentativa). As duas vão para o log numa linha; qualquer outra exceção é
+  defeito e vai com o traceback. Cada tentativa recomeça da tela e confere a
+  tabela antes de agendar, para nunca agendar duas vezes.
 - Esperas sempre explícitas: o `find_element` do BotCity com `waiting_time`, ou
   o `WebDriverWait` do Selenium pelo `bot.driver`. Nunca `bot.wait` nem `sleep`.
 - Protocolo, URLs e banco só por variáveis de ambiente (`.env`, fora do Git).

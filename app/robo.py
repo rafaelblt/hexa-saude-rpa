@@ -3,16 +3,21 @@
 from dataclasses import dataclass
 
 from botcity.web import By, WebBot
-from selenium.common.exceptions import TimeoutException
+from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
+from app.erros import FalhaDefinitiva, FalhaPassageira
 from app.fila import ItemFila
 
 
-class ErroNaTela(Exception):
-    """A tela não fez o que o robô esperava, ou recusou o agendamento."""
+class ErroNaTela(FalhaDefinitiva):
+    """A tela recusou o agendamento ou mostrou algo diferente da fila."""
+
+
+class TelaNaoRespondeu(FalhaPassageira):
+    """Um elemento não apareceu a tempo, ou a página não carregou."""
 
 
 @dataclass(frozen=True)
@@ -68,7 +73,7 @@ class RoboAgendamento:
 
     def abrir_tela_de_agendamento(self) -> None:
         """Carrega a tela do zero, com o formulário vazio; entra de novo se a sessão caiu."""
-        self.bot.browse(f"{self.url}/agendamento")
+        self._abrir(f"{self.url}/agendamento")
         if "/agendamento" not in self.bot.driver.current_url:  # sem sessão, o site volta ao início
             self._entrar_com_protocolo()
 
@@ -82,7 +87,7 @@ class RoboAgendamento:
         self._abrir_popup()
         self._conferir_popup(item)
         self._confirmar()
-        erro = self._mensagem_de_erro_do_servidor()
+        erro = self._texto_do_alerta("erro-formulario")
         if erro:
             raise ErroNaTela(f"a plataforma recusou o agendamento: {erro}")
         if not self.ja_agendado(item):
@@ -91,12 +96,29 @@ class RoboAgendamento:
     # ---------- entrada ----------
 
     def _entrar_com_protocolo(self) -> None:
-        self.bot.browse(self.url)
+        self._abrir(self.url)
         self._achar("btn-agendar-consulta", clicavel=True).click()
         self._achar("#modal-protocolo.aberto", By.CSS_SELECTOR)
         self._achar("input-protocolo").send_keys(self.protocolo)
         self._achar("btn-validar-protocolo", clicavel=True).click()
-        self._esperar(EC.url_contains("/agendamento"), "o site não aceitou o protocolo")
+        try:
+            self._esperar(EC.url_contains("/agendamento"), "o site não respondeu ao protocolo")
+        except TelaNaoRespondeu:
+            # Recusado, o site volta à página inicial com a mensagem no modal.
+            recusa = self._texto_do_alerta("erro-protocolo")
+            if recusa:
+                raise ErroNaTela(f"o site recusou o protocolo: {recusa}") from None
+            raise
+
+    def _abrir(self, url: str) -> None:
+        """Navega até a URL. Erro de rede e demora viram falha passageira."""
+        try:
+            self.bot.browse(url)
+        except WebDriverException as erro:
+            if isinstance(erro, TimeoutException) or "net::ERR_" in (erro.msg or ""):
+                motivo = _primeira_linha(erro.msg or type(erro).__name__)
+                raise TelaNaoRespondeu(f"a página não carregou: {motivo}") from None
+            raise
 
     # ---------- formulário ----------
 
@@ -114,7 +136,12 @@ class RoboAgendamento:
         campo = self._achar("medico", clicavel=True)
         campo.click()
         campo.send_keys(crm)
-        self._achar(f'#lista-medico li[data-valor="{crm}"]', By.CSS_SELECTOR, clicavel=True).click()
+        seletor = f'#lista-medico li[data-valor="{crm}"]'
+        try:
+            opcao = self._achar(seletor, By.CSS_SELECTOR, clicavel=True)
+        except TelaNaoRespondeu:  # o filtro é na própria página: se não veio, não existe
+            raise ErroNaTela(f"o médico de CRM {crm} não está na lista") from None
+        opcao.click()
 
     def _escolher_tipo(self, descricao: str) -> None:
         """Filtra a lista pela descrição e clica na opção de texto exato.
@@ -126,11 +153,15 @@ class RoboAgendamento:
         campo.click()
         campo.send_keys(descricao)
         seletor = '#lista-tipo-consulta li[role="option"]'
-        self._achar(seletor, By.CSS_SELECTOR)
+        nao_esta = f'o tipo de consulta "{descricao}" não está na lista'
+        try:
+            self._achar(seletor, By.CSS_SELECTOR)
+        except TelaNaoRespondeu:  # nenhuma opção passou no filtro
+            raise ErroNaTela(nao_esta) from None
         opcoes = self.bot.driver.find_elements(By.CSS_SELECTOR, seletor)
         exatas = [opcao for opcao in opcoes if opcao.text.strip() == descricao]
         if len(exatas) != 1:
-            raise ErroNaTela(f'o tipo de consulta "{descricao}" não está na lista')
+            raise ErroNaTela(nao_esta)
         exatas[0].click()
 
     # ---------- popup ----------
@@ -139,14 +170,18 @@ class RoboAgendamento:
         self._achar("btn-agendar", clicavel=True).click()
         try:
             self._achar("#modal-confirmacao.aberto", By.CSS_SELECTOR)
-        except ErroNaTela:
-            raise ErroNaTela(f"o popup não abriu: {self._erros_dos_campos()}") from None
+        except TelaNaoRespondeu:
+            # Com mensagens embaixo dos campos, a tela recusou os dados, e isso
+            # se repetiria. Sem mensagem, pode ter sido só demora.
+            erros = self._erros_dos_campos()
+            if erros:
+                raise ErroNaTela(f"a tela recusou os dados: {erros}") from None
+            raise
 
     def _erros_dos_campos(self) -> str:
         """As mensagens que a validação da tela pôs embaixo dos campos."""
         mensagens = self.bot.driver.find_elements(By.CSS_SELECTOR, "[data-erro-de]")
-        erros = [mensagem.text for mensagem in mensagens if mensagem.text]
-        return "; ".join(erros) or "nenhuma mensagem na tela"
+        return "; ".join(mensagem.text for mensagem in mensagens if mensagem.text)
 
     def _conferir_popup(self, item: ItemFila) -> None:
         """Confere o resumo contra a fila; se algo divergir, cancela sem gravar."""
@@ -167,9 +202,10 @@ class RoboAgendamento:
             "a página nova não terminou de carregar",
         )
 
-    def _mensagem_de_erro_do_servidor(self) -> str | None:
-        alertas = self.bot.driver.find_elements(By.ID, "erro-formulario")
-        return alertas[0].text if alertas else None
+    def _texto_do_alerta(self, id_do_alerta: str) -> str:
+        """O texto de um alerta de erro da página; vazio se ele não existe ou está vazio."""
+        alertas = self.bot.driver.find_elements(By.ID, id_do_alerta)
+        return alertas[0].text if alertas else ""
 
     # ---------- tabela ----------
 
@@ -196,7 +232,7 @@ class RoboAgendamento:
             ensure_clickable=clicavel,
         )
         if elemento is None:
-            raise ErroNaTela(f"não apareceu na tela em {self.espera_segundos:g} s: {seletor}")
+            raise TelaNaoRespondeu(f"não apareceu na tela em {self.espera_segundos:g} s: {seletor}")
         return elemento
 
     def _esperar(self, condicao, mensagem: str) -> None:
@@ -204,7 +240,13 @@ class RoboAgendamento:
         try:
             WebDriverWait(self.bot.driver, self.espera_segundos).until(condicao)
         except TimeoutException:
-            raise ErroNaTela(mensagem) from None
+            raise TelaNaoRespondeu(mensagem) from None
+
+
+def _primeira_linha(texto: str) -> str:
+    """O Selenium junta às mensagens várias linhas de detalhes do navegador."""
+    linhas = texto.strip().splitlines()
+    return linhas[0] if linhas else ""
 
 
 def _texto_e_detalhe(celula: WebElement) -> tuple[str, str]:

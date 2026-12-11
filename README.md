@@ -21,3 +21,7 @@ uv run pytest            # os testes, sem navegador nem rede
 ```
 
 O `python -m app` agenda de verdade na plataforma e tira os pacientes da fila.
+
+Se um paciente falha por lentidão ou rede, o robô tenta de novo, até
+`TENTATIVAS` vezes. Uma recusa da plataforma não ganha nova tentativa, porque
+se repetiria.

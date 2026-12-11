@@ -1,8 +1,19 @@
-"""O que a tela deve mostrar para cada item. Sem navegador: só as regras de conferência."""
+"""O que a tela deve mostrar e como o robô reage a falhas. Sem navegador: o
+BotCity é um objeto falso com só o que cada teste usa."""
 
 from datetime import date, time
 
-from app.robo import LinhaTabela, divergencias, linha_esperada, resumo_esperado
+import pytest
+from selenium.common.exceptions import InvalidSessionIdException, WebDriverException
+
+from app.robo import (
+    LinhaTabela,
+    RoboAgendamento,
+    TelaNaoRespondeu,
+    divergencias,
+    linha_esperada,
+    resumo_esperado,
+)
 from tests.exemplos import item_exemplo
 
 
@@ -40,3 +51,34 @@ def test_divergencias_apontam_o_campo_diferente():
     na_tela = esperado | {"data": "02/22/2027"}
 
     assert divergencias(esperado, na_tela) == ["data: esperado '22/02/2027', na tela '02/22/2027'"]
+
+
+class BotFalso:
+    def __init__(self, erro_ao_abrir=None, driver=None):
+        self.erro_ao_abrir = erro_ao_abrir
+        self.driver = driver
+
+    def browse(self, url):
+        if self.erro_ao_abrir:
+            raise self.erro_ao_abrir
+
+
+def robo_com(bot):
+    return RoboAgendamento(bot, "https://plataforma.teste", "protocolo", 1)
+
+
+def test_erro_de_rede_ao_abrir_a_pagina_e_falha_passageira():
+    # Como o Chrome avisa, com detalhes do navegador nas linhas seguintes.
+    erro = WebDriverException("unknown error: net::ERR_CONNECTION_REFUSED\n  (Session info: …)")
+
+    with pytest.raises(TelaNaoRespondeu) as falha:
+        robo_com(BotFalso(erro_ao_abrir=erro)).abrir_tela_de_agendamento()
+
+    assert str(falha.value) == "a página não carregou: unknown error: net::ERR_CONNECTION_REFUSED"
+
+
+def test_outro_erro_do_navegador_ao_abrir_a_pagina_sobe_como_esta():
+    erro = InvalidSessionIdException("invalid session id")
+
+    with pytest.raises(InvalidSessionIdException):
+        robo_com(BotFalso(erro_ao_abrir=erro)).abrir_tela_de_agendamento()

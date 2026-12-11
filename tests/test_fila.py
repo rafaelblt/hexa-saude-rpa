@@ -3,7 +3,7 @@ from datetime import date, time
 import httpx
 import pytest
 
-from app.fila import ClienteFila, ErroFila, ItemJaRemovido
+from app.fila import ClienteFila, ErroFila, FilaIndisponivel, ItemJaRemovido
 
 PROTOCOLO = "00000000-0000-0000-0000-000000000000"
 ROTA = f"/api/listagem-paciente-candidato/{PROTOCOLO}"
@@ -67,19 +67,29 @@ def test_remover_item_que_ja_saiu_lanca_item_ja_removido():
         cliente(responder).remover(1)
 
 
-@pytest.mark.parametrize("status", [404, 422, 500])
-def test_erro_da_api_vira_erro_fila_com_a_mensagem(status):
+@pytest.mark.parametrize("status", [404, 422])
+def test_recusa_da_api_vira_erro_fila_com_a_mensagem(status):
     responder = responde(status, json={"Mensagem": "Protocolo não encontrado"})
 
     with pytest.raises(ErroFila, match=f"HTTP {status}: Protocolo não encontrado"):
         cliente(responder).pendentes()
 
 
-def test_erro_sem_json_usa_o_corpo_e_nao_mostra_a_url():
+def test_erro_do_servidor_vira_fila_indisponivel_sem_mostrar_a_url():
     responder = responde(502, text="Bad Gateway")
 
-    with pytest.raises(ErroFila) as erro:
+    with pytest.raises(FilaIndisponivel) as erro:
         cliente(responder).pendentes()
 
     assert str(erro.value) == "HTTP 502: Bad Gateway"
     assert PROTOCOLO not in str(erro.value)
+
+
+def test_api_que_nao_responde_vira_fila_indisponivel_sem_mostrar_a_url():
+    def responder(request):
+        raise httpx.ConnectTimeout(f"tempo esgotado em {request.url}", request=request)
+
+    with pytest.raises(FilaIndisponivel) as erro:
+        cliente(responder).remover(1)
+
+    assert str(erro.value) == "a API da fila não respondeu (ConnectTimeout)"
