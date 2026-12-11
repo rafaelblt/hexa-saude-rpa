@@ -23,8 +23,20 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+# Regras de arquitetura, conferidas com: uv run lint-imports
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "A execução não depende da tela: recebe o robô pronto e é testada sem navegador"
+type = "forbidden"
+source_modules = ["app.execucao"]
+forbidden_modules = ["app.robo", "app.navegador", "botcity", "selenium"]
+
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
