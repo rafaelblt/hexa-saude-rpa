@@ -55,9 +55,10 @@ As regras de imports:
 - O robô preenche a tela, como uma pessoa. Nunca grave agendamentos chamando
   `POST /agendamento` direto.
 - Falhas: a tela e a fila traduzem o que recebem em `FalhaDefinitiva` (uma
-  recusa, que se repetiria) ou `FalhaPassageira` (lentidão ou rede, que ganha
-  nova tentativa). As duas vão para o log numa linha; qualquer outra exceção é
-  defeito e vai com o traceback. Cada tentativa recomeça da tela e confere a
+  recusa, que se repetiria) ou `FalhaPassageira` (lentidão, rede ou a tela
+  mudando no meio de uma ação, que ganha nova tentativa). As duas vão para o log
+  numa linha; qualquer outra exceção é defeito e vai com o traceback. A
+  `MensagemErro` guarda só a primeira linha do erro. Cada tentativa recomeça da tela e confere a
   tabela antes de agendar, para nunca agendar duas vezes.
 - Logs: cada linha é um evento, com `extra=evento("Nome", Campo=valor)` e os
   campos em PascalCase. O `IDExecucao` e a `Ordem` entram sozinhos, pelo

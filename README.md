@@ -22,10 +22,12 @@ uv run pytest            # os testes, sem navegador nem rede
 
 O `python -m app` agenda de verdade na plataforma e tira os pacientes da fila.
 
-Se um paciente falha por lentidão ou rede, o robô tenta de novo, até
-`TENTATIVAS` vezes. Uma recusa da plataforma não ganha nova tentativa, porque
-se repetiria. Cada paciente que falha deixa um print da tela em `evidencias/`,
-que fica fora do Git porque a tela mostra o protocolo.
+Se um paciente falha por lentidão, rede ou porque a tela mudou no meio de uma
+ação (outro elemento cobriu o clique, ou a página desenhou o elemento de novo),
+o robô tenta de novo, recomeçando da tela, até `TENTATIVAS` vezes. Uma recusa
+da plataforma não ganha nova tentativa, porque se repetiria. Cada paciente que
+falha deixa um print da tela em `evidencias/`, que fica fora do Git porque a
+tela mostra o protocolo.
 
 Cada execução fica registrada no banco da `DATABASE_URL`, por padrão o arquivo
 SQLite `hexa-saude.db`: a execução quando começa, cada paciente assim que

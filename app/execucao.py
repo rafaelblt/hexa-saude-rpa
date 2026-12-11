@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.banco import Execucao, ExecucaoItem, OrigemExecucao, StatusExecucao, StatusItem
-from app.erros import FalhaDefinitiva, FalhaPassageira
+from app.erros import FalhaDefinitiva, FalhaPassageira, primeira_linha
 from app.fila import ItemFila, ItemJaRemovido
 from app.logs import evento, log_da_execucao, log_do_paciente
 
@@ -106,7 +106,7 @@ def rodar_execucao(
             return _finalizar(sessoes, id_execucao, f"não deu para ler a fila: {erro}")
         except Exception as erro:  # o navegador não abriu, ou um defeito fora dos pacientes
             log.exception("erro inesperado", extra=evento("ErroInesperado"))
-            return _finalizar(sessoes, id_execucao, f"erro inesperado: {erro}")
+            return _finalizar(sessoes, id_execucao, f"erro inesperado: {_resumo(erro)}")
         except BaseException:  # Ctrl+C ou o processo sendo encerrado: registra e deixa sair
             _finalizar(sessoes, id_execucao, "execução interrompida")
             raise
@@ -130,9 +130,9 @@ def processar_item(item: ItemFila, fila: Fila, robo: Robo, tentativas: int) -> R
                         "a tentativa %d de %d falhou, tentando de novo: %s",
                         tentativa,
                         tentativas,
-                        erro,
+                        _resumo(erro),
                         extra=evento(
-                            "TentativaFalhou", Tentativa=tentativa, MensagemErro=str(erro)
+                            "TentativaFalhou", Tentativa=tentativa, MensagemErro=_resumo(erro)
                         ),
                     )
                     continue
@@ -204,18 +204,19 @@ class _Paciente:
         """Registra a falha numa linha, com o print da tela. O traceback só vai nas
         inesperadas, que são defeitos do robô; nas previstas, a mensagem basta."""
         evidencia = self.robo.capturar_tela(f"ordem-{self.item.ordem}")
+        mensagem = _resumo(erro)
         log.error(
             "%s: %s (print: %s)",
             resumo,
-            erro,
+            mensagem,
             evidencia or "não salvo",
             exc_info=erro if com_traceback else None,
             extra=self._conclusao(
-                StatusItem.FALHA, tentativas, MensagemErro=str(erro), EvidenciaCaminho=evidencia
+                StatusItem.FALHA, tentativas, MensagemErro=mensagem, EvidenciaCaminho=evidencia
             ),
         )
         return ResultadoItem(
-            self.item.ordem, self.item.paciente, StatusItem.FALHA, tentativas, str(erro), evidencia
+            self.item.ordem, self.item.paciente, StatusItem.FALHA, tentativas, mensagem, evidencia
         )
 
     def _conclusao(self, status: StatusItem, tentativas: int, **dados) -> dict:
@@ -296,6 +297,11 @@ def _finalizar(
         ),
     )
     return execucao
+
+
+def _resumo(erro: Exception) -> str:
+    """A primeira linha do erro, que vai para a MensagemErro; o detalhe fica no traceback."""
+    return primeira_linha(str(erro)) or type(erro).__name__
 
 
 def _agora() -> datetime:

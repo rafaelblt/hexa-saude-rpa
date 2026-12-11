@@ -8,13 +8,18 @@ from datetime import datetime
 from pathlib import Path
 
 from botcity.web import By, WebBot
-from selenium.common.exceptions import TimeoutException, WebDriverException
+from selenium.common.exceptions import (
+    ElementClickInterceptedException,
+    StaleElementReferenceException,
+    TimeoutException,
+    WebDriverException,
+)
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from app.config import Configuracao
-from app.erros import FalhaDefinitiva, FalhaPassageira
+from app.erros import FalhaDefinitiva, FalhaPassageira, primeira_linha
 from app.fila import ItemFila
 from app.logs import evento
 from app.navegador import abrir_navegador
@@ -27,7 +32,24 @@ class ErroNaTela(FalhaDefinitiva):
 
 
 class TelaNaoRespondeu(FalhaPassageira):
-    """Um elemento não apareceu a tempo, ou a página não carregou."""
+    """Um elemento não apareceu a tempo, a página não carregou, ou a tela mudou no
+    meio de uma ação."""
+
+
+# A tela mudou entre achar um elemento e usá-lo: outro elemento o cobriu na hora do
+# clique (uma lista aberta, um aviso, uma animação, a janela redimensionada), ou o
+# JavaScript da página o desenhou de novo. A nova tentativa recomeça da tela.
+_A_TELA_MUDOU = (ElementClickInterceptedException, StaleElementReferenceException)
+
+
+@contextmanager
+def _se_a_tela_mudar() -> Iterator[None]:
+    """Traduz as mudanças da tela no meio de uma ação em TelaNaoRespondeu."""
+    try:
+        yield
+    except _A_TELA_MUDOU as erro:
+        motivo = primeira_linha(erro.msg or type(erro).__name__)
+        raise TelaNaoRespondeu(f"a tela mudou durante a ação: {motivo}") from None
 
 
 @dataclass(frozen=True)
@@ -91,21 +113,24 @@ class RoboAgendamento:
 
     def abrir_tela_de_agendamento(self) -> None:
         """Carrega a tela do zero, com o formulário vazio; entra de novo se a sessão caiu."""
-        self._abrir(f"{self.url}/agendamento")
-        if "/agendamento" not in self.bot.driver.current_url:  # sem sessão, o site volta ao início
-            self._entrar_com_protocolo()
+        with _se_a_tela_mudar():
+            self._abrir(f"{self.url}/agendamento")
+            if "/agendamento" not in self.bot.driver.current_url:  # sem sessão, volta ao início
+                self._entrar_com_protocolo()
 
     def ja_agendado(self, item: ItemFila) -> bool:
         """Se a consulta do item já está na tabela "Consultas agendadas"."""
-        return linha_esperada(item) in self._linhas_da_tabela()
+        with _se_a_tela_mudar():
+            return linha_esperada(item) in self._linhas_da_tabela()
 
     def agendar(self, item: ItemFila) -> None:
         """Preenche, confere o popup e confirma; só aceita o sucesso com a consulta na tabela."""
-        self._preencher(item)
-        self._abrir_popup()
-        self._conferir_popup(item)
-        self._confirmar()
-        erro = self._texto_do_alerta("erro-formulario")
+        with _se_a_tela_mudar():
+            self._preencher(item)
+            self._abrir_popup()
+            self._conferir_popup(item)
+            self._confirmar()
+            erro = self._texto_do_alerta("erro-formulario")
         if erro:
             raise ErroNaTela(f"a plataforma recusou o agendamento: {erro}")
         if not self.ja_agendado(item):
@@ -126,7 +151,7 @@ class RoboAgendamento:
         except Exception as erro:
             log.warning(
                 "não deu para capturar a tela: %s",
-                _primeira_linha(str(erro)),
+                primeira_linha(str(erro)),
                 extra=evento("PrintNaoSalvo"),
             )
         return None
@@ -154,7 +179,7 @@ class RoboAgendamento:
             self.bot.browse(url)
         except WebDriverException as erro:
             if isinstance(erro, TimeoutException) or "net::ERR_" in (erro.msg or ""):
-                motivo = _primeira_linha(erro.msg or type(erro).__name__)
+                motivo = primeira_linha(erro.msg or type(erro).__name__)
                 raise TelaNaoRespondeu(f"a página não carregou: {motivo}") from None
             raise
 
@@ -299,15 +324,9 @@ def abrir_robo(config: Configuracao) -> Iterator[RoboAgendamento]:
         except Exception as erro:  # o Chrome já tinha caído; os pacientes já estão registrados
             log.warning(
                 "não deu para fechar o navegador: %s",
-                _primeira_linha(str(erro)),
+                primeira_linha(str(erro)),
                 extra=evento("NavegadorNaoFechou"),
             )
-
-
-def _primeira_linha(texto: str) -> str:
-    """O Selenium junta às mensagens várias linhas de detalhes do navegador."""
-    linhas = texto.strip().splitlines()
-    return linhas[0] if linhas else ""
 
 
 def _texto_e_detalhe(celula: WebElement) -> tuple[str, str]:

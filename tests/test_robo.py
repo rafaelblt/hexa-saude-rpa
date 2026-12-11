@@ -5,7 +5,12 @@ from datetime import date, time
 from pathlib import Path
 
 import pytest
-from selenium.common.exceptions import InvalidSessionIdException, WebDriverException
+from selenium.common.exceptions import (
+    ElementClickInterceptedException,
+    InvalidSessionIdException,
+    StaleElementReferenceException,
+    WebDriverException,
+)
 
 from app.config import Configuracao
 from app.robo import (
@@ -148,3 +153,52 @@ def test_navegador_que_nao_fecha_nao_vira_erro(monkeypatch):
         pass  # os pacientes já foram registrados; o problema ao fechar só vai para o log
 
     assert bot.fechou
+
+
+class CampoCoberto:
+    """Um campo que outro elemento cobre, como a lista de médicos aberta na janela pequena."""
+
+    def send_keys(self, texto):
+        pass
+
+    def click(self):
+        raise ElementClickInterceptedException(
+            "element click intercepted: Element is not clickable at point (475, 634)\n"
+            "  (Session info: chrome=159.0.8154.58)"
+        )
+
+
+class BotComCampoCoberto:
+    driver = None
+
+    def find_element(self, *args, **kwargs):
+        return CampoCoberto()
+
+
+def test_clique_coberto_por_outro_elemento_e_falha_passageira():
+    with pytest.raises(TelaNaoRespondeu) as falha:
+        robo_com(BotComCampoCoberto()).agendar(item_exemplo())
+
+    assert str(falha.value) == (
+        "a tela mudou durante a ação: "
+        "element click intercepted: Element is not clickable at point (475, 634)"
+    )
+
+
+class LinhaRedesenhada:
+    def find_elements(self, by, seletor):
+        raise StaleElementReferenceException("stale element reference: element is not attached")
+
+
+class DriverComTabelaRedesenhada:
+    """A tabela que o JavaScript desenha de novo enquanto o robô a lê."""
+
+    def find_elements(self, by, seletor):
+        return [LinhaRedesenhada()]
+
+
+def test_tabela_redesenhada_durante_a_leitura_e_falha_passageira():
+    bot = BotFalso(driver=DriverComTabelaRedesenhada())
+
+    with pytest.raises(TelaNaoRespondeu, match="a tela mudou durante a ação: stale element"):
+        robo_com(bot).ja_agendado(item_exemplo())

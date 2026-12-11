@@ -182,6 +182,17 @@ def test_confirmacao_que_gravou_e_demorou_nao_agenda_de_novo_e_conta_como_sucess
     assert resultado == ResultadoItem(1, "Paciente 1", StatusItem.SUCESSO, tentativas=2)
 
 
+def test_a_mensagem_de_erro_guarda_so_a_primeira_linha():
+    # Como o Selenium, que junta à mensagem o stacktrace do navegador.
+    erro = RuntimeError("element click intercepted\nStacktrace:\n#0 0x5e95c6291eca <unknown>")
+    eventos = []
+    robo = RoboFalso(eventos, erros={1: [erro]})
+
+    [resultado] = executar(FilaFalsa([item_exemplo(1)], eventos), robo)
+
+    assert resultado.mensagem == "element click intercepted"
+
+
 def test_so_a_falha_inesperada_vai_para_o_log_com_traceback(caplog):
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
