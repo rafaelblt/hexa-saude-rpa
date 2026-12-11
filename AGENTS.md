@@ -17,8 +17,23 @@ Ainda sem a API, o agendador e o banco.
 - `app/navegador.py`: abre o Chrome pelo BotCity, com o idioma e o driver.
 - `app/robo.py`: os passos na tela de agendamento e o que ela deve mostrar.
 - `app/execucao.py`: percorre a fila e decide o status de cada paciente.
-- `tests/`: testes sem navegador nem rede (`uv run pytest`). Estilo:
-  `uv run ruff check .` e `uv run ruff format .`.
+- `tests/`: testes sem navegador nem rede.
+- `.github/workflows/ci.yml`: o CI, que roda as mesmas checagens a cada push.
+
+## Checagens
+
+Rode antes de cada commit; o CI repete as mesmas.
+
+```sh
+uv run ruff check .          # estilo e erros comuns
+uv run ruff format --check . # formatação (sem --check, formata)
+uv run lint-imports          # regras de arquitetura, no pyproject.toml
+uv run pytest                # testes
+```
+
+A regra de imports: a execução (`app/execucao.py`) não importa a tela
+(`app/robo.py`, `app/navegador.py`), nem o BotCity ou o Selenium. Ela recebe o
+robô pronto, e por isso é testada com um robô falso.
 
 ## Como trabalhar
 
