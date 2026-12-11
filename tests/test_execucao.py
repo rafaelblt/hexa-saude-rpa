@@ -53,6 +53,10 @@ class RoboFalso:
         self.agendados.add(item.ordem)
         self.eventos.append(f"agendou {item.ordem}")
 
+    def capturar_tela(self, nome):
+        self.eventos.append(f"print {nome}")
+        return f"evidencias/{nome}.png"
+
 
 class RoboQueConfirmaEDemora(RoboFalso):
     """Confirma e a plataforma grava, mas a página nova não carrega a tempo."""
@@ -85,20 +89,21 @@ def test_consulta_ja_agendada_nao_e_agendada_de_novo_e_sai_da_fila():
     assert resultado.status == StatusItem.IGNORADO
 
 
-def test_falha_definitiva_nao_tenta_de_novo():
+def test_falha_definitiva_nao_tenta_de_novo_e_salva_o_print():
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
     robo = RoboFalso(eventos, erros={1: [FalhaDefinitiva("o médico já tem consulta")]})
 
     resultados = executar(fila, robo, tentativas=3)
 
-    assert eventos == ["agendou 2", "removeu 2"]
+    assert eventos == ["print ordem-1", "agendou 2", "removeu 2"]
     assert resultados[0] == ResultadoItem(
         1,
         "Paciente 1",
         StatusItem.FALHA,
         tentativas=1,
         mensagem="o médico já tem consulta",
+        evidencia="evidencias/ordem-1.png",
     )
     assert resultados[1].status == StatusItem.SUCESSO
 
@@ -121,7 +126,7 @@ def test_falha_passageira_em_todas_as_tentativas_vira_falha():
 
     [resultado] = executar(fila, robo, tentativas=3)
 
-    assert eventos == []
+    assert eventos == ["print ordem-1"]
     assert resultado.status == StatusItem.FALHA
     assert resultado.tentativas == 3
     assert resultado.mensagem == "a página demorou"
@@ -134,7 +139,7 @@ def test_erro_inesperado_nao_tenta_de_novo_nem_interrompe_os_outros():
 
     resultados = executar(fila, robo, tentativas=3)
 
-    assert eventos == ["agendou 2", "removeu 2"]
+    assert eventos == ["print ordem-1", "agendou 2", "removeu 2"]
     assert (resultados[0].status, resultados[0].tentativas) == (StatusItem.FALHA, 1)
     assert resultados[1].status == StatusItem.SUCESSO
 

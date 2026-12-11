@@ -1,5 +1,7 @@
 """Configuração do robô, lida das variáveis de ambiente e do arquivo .env."""
 
+from pathlib import Path
+
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,6 +16,7 @@ class Configuracao(BaseSettings):
     headless: bool = True
     espera_segundos: float = 10
     tentativas: int = Field(default=3, ge=1)  # por paciente, só nas falhas passageiras
+    pasta_evidencias: Path = Path("evidencias")
     chrome_bin: str | None = None
     chromedriver: str | None = None
 

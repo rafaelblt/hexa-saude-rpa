@@ -2,6 +2,7 @@
 BotCity é um objeto falso com só o que cada teste usa."""
 
 from datetime import date, time
+from pathlib import Path
 
 import pytest
 from selenium.common.exceptions import InvalidSessionIdException, WebDriverException
@@ -63,8 +64,19 @@ class BotFalso:
             raise self.erro_ao_abrir
 
 
-def robo_com(bot):
-    return RoboAgendamento(bot, "https://plataforma.teste", "protocolo", 1)
+class DriverFalso:
+    def __init__(self, erro=None):
+        self.erro = erro
+
+    def save_screenshot(self, caminho):
+        if self.erro:
+            raise self.erro
+        Path(caminho).write_bytes(b"png")
+        return True
+
+
+def robo_com(bot, pasta_evidencias=Path("evidencias")):
+    return RoboAgendamento(bot, "https://plataforma.teste", "protocolo", 1, pasta_evidencias)
 
 
 def test_erro_de_rede_ao_abrir_a_pagina_e_falha_passageira():
@@ -82,3 +94,19 @@ def test_outro_erro_do_navegador_ao_abrir_a_pagina_sobe_como_esta():
 
     with pytest.raises(InvalidSessionIdException):
         robo_com(BotFalso(erro_ao_abrir=erro)).abrir_tela_de_agendamento()
+
+
+def test_capturar_tela_salva_o_print_na_pasta_de_evidencias(tmp_path):
+    pasta = tmp_path / "evidencias"
+
+    caminho = robo_com(BotFalso(driver=DriverFalso()), pasta).capturar_tela("ordem-3")
+
+    assert Path(caminho).parent == pasta
+    assert Path(caminho).name.endswith("-ordem-3.png")
+    assert Path(caminho).exists()
+
+
+def test_capturar_tela_nunca_lanca_erro(tmp_path):
+    bot = BotFalso(driver=DriverFalso(erro=WebDriverException("chrome not reachable")))
+
+    assert robo_com(bot, tmp_path).capturar_tela("ordem-3") is None

@@ -28,7 +28,11 @@ def main() -> int:
         bot = abrir_navegador(config)
         try:
             robo = RoboAgendamento(
-                bot, config.url_plataforma, config.protocolo, config.espera_segundos
+                bot,
+                config.url_plataforma,
+                config.protocolo,
+                config.espera_segundos,
+                config.pasta_evidencias,
             )
             resultados = executar(fila, robo, config.tentativas)
         except (FalhaDefinitiva, FalhaPassageira) as erro:  # a fila não respondeu
@@ -45,11 +49,13 @@ def main() -> int:
 
 
 def _resumo(resultado: ResultadoItem) -> str:
-    """Ordem, status, tentativas e paciente; a mensagem, se houver."""
+    """Ordem, status, tentativas e paciente; a mensagem e o print, se houver."""
     r = resultado
     linha = f"{r.ordem:>2}  {r.status:<9} {r.tentativas}x  {r.paciente}"
     if r.mensagem:
         linha += f"  ({r.mensagem})"
+    if r.evidencia:
+        linha += f"\n    print: {r.evidencia}"
     return linha
 
 

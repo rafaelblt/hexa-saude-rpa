@@ -1,6 +1,9 @@
 """O robô na tela de agendamento: entra, confere a tabela, preenche e confirma."""
 
+import logging
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 
 from botcity.web import By, WebBot
 from selenium.common.exceptions import TimeoutException, WebDriverException
@@ -10,6 +13,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 from app.erros import FalhaDefinitiva, FalhaPassageira
 from app.fila import ItemFila
+
+log = logging.getLogger(__name__)
 
 
 class ErroNaTela(FalhaDefinitiva):
@@ -63,11 +68,19 @@ def divergencias(esperado: dict[str, str], na_tela: dict[str, str]) -> list[str]
 class RoboAgendamento:
     """Os passos na tela, como uma pessoa faria."""
 
-    def __init__(self, bot: WebBot, url_plataforma: str, protocolo: str, espera_segundos: float):
+    def __init__(
+        self,
+        bot: WebBot,
+        url_plataforma: str,
+        protocolo: str,
+        espera_segundos: float,
+        pasta_evidencias: Path,
+    ):
         self.bot = bot
         self.url = url_plataforma
         self.protocolo = protocolo
         self.espera_segundos = espera_segundos
+        self.pasta_evidencias = pasta_evidencias
 
     # ---------- os passos que a execução usa ----------
 
@@ -92,6 +105,22 @@ class RoboAgendamento:
             raise ErroNaTela(f"a plataforma recusou o agendamento: {erro}")
         if not self.ja_agendado(item):
             raise ErroNaTela("a consulta não apareceu na tabela depois de confirmar")
+
+    def capturar_tela(self, nome: str) -> str | None:
+        """Salva um print da tela e devolve o caminho. Nunca lança erro: o print é
+        um extra da falha e não pode escondê-la."""
+        caminho = self.pasta_evidencias / f"{datetime.now():%Y%m%d-%H%M%S}-{nome}.png"
+        try:
+            caminho.parent.mkdir(parents=True, exist_ok=True)
+            # O save_screenshot do BotCity grava uma imagem preta quando a captura
+            # falha; o do Selenium devolve False ou lança, e um print preto não
+            # serviria de evidência.
+            if self.bot.driver.save_screenshot(str(caminho)):
+                return str(caminho)
+            log.warning("Não deu para salvar o print em %s", caminho)
+        except Exception as erro:
+            log.warning("Não deu para capturar a tela: %s", _primeira_linha(str(erro)))
+        return None
 
     # ---------- entrada ----------
 

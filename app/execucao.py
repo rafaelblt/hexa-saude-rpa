@@ -31,6 +31,7 @@ class ResultadoItem:
     status: StatusItem
     tentativas: int
     mensagem: str | None = None
+    evidencia: str | None = None  # o print da tela, quando o paciente falha
 
 
 class Fila(Protocol):
@@ -42,6 +43,7 @@ class Robo(Protocol):
     def abrir_tela_de_agendamento(self) -> None: ...
     def ja_agendado(self, item: ItemFila) -> bool: ...
     def agendar(self, item: ItemFila) -> None: ...
+    def capturar_tela(self, nome: str) -> str | None: ...
 
 
 def executar(fila: Fila, robo: Robo, tentativas: int = 1) -> list[ResultadoItem]:
@@ -73,11 +75,11 @@ def processar_item(item: ItemFila, fila: Fila, robo: Robo, tentativas: int) -> R
                     erro,
                 )
                 continue
-            return _falhou(item, tentativa, erro, f"FALHA em {tentativa} tentativa(s)")
+            return _falhou(item, robo, tentativa, erro, f"FALHA em {tentativa} tentativa(s)")
         except FalhaDefinitiva as erro:
-            return _falhou(item, tentativa, erro, "FALHA, sem nova tentativa")
+            return _falhou(item, robo, tentativa, erro, "FALHA, sem nova tentativa")
         except Exception as erro:  # a falha num paciente não interrompe os demais
-            return _falhou(item, tentativa, erro, "FALHA inesperada", com_traceback=True)
+            return _falhou(item, robo, tentativa, erro, "FALHA inesperada", com_traceback=True)
         log.info("Ordem %d: %s", item.ordem, status)
         return ResultadoItem(item.ordem, item.paciente, status, tentativa, mensagem)
 
@@ -122,21 +124,26 @@ class _Paciente:
 
 def _falhou(
     item: ItemFila,
+    robo: Robo,
     tentativas: int,
     erro: Exception,
     resumo: str,
     com_traceback: bool = False,
 ) -> ResultadoItem:
-    """Registra a falha numa linha. O traceback só vai nas inesperadas, que são
-    defeitos do robô; nas previstas, a mensagem basta."""
+    """Registra a falha numa linha, com o print da tela. O traceback só vai nas
+    inesperadas, que são defeitos do robô; nas previstas, a mensagem basta."""
+    evidencia = robo.capturar_tela(f"ordem-{item.ordem}")
     log.error(
-        "Ordem %d: %s: %s",
+        "Ordem %d: %s: %s (print: %s)",
         item.ordem,
         resumo,
         erro,
+        evidencia or "não salvo",
         exc_info=erro if com_traceback else None,
     )
-    return ResultadoItem(item.ordem, item.paciente, StatusItem.FALHA, tentativas, str(erro))
+    return ResultadoItem(
+        item.ordem, item.paciente, StatusItem.FALHA, tentativas, str(erro), evidencia
+    )
 
 
 def _tirar_da_fila(fila: Fila, item: ItemFila) -> None:
