@@ -2,10 +2,12 @@
 tudo no banco."""
 
 import logging
+import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Protocol
 
 from sqlalchemy.exc import IntegrityError
@@ -14,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from app.banco import Execucao, ExecucaoItem, OrigemExecucao, StatusExecucao, StatusItem
 from app.erros import FalhaDefinitiva, FalhaPassageira
 from app.fila import ItemFila, ItemJaRemovido
+from app.logs import evento, log_da_execucao, log_do_paciente
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +63,8 @@ def iniciar_execucao(sessoes: sessionmaker[Session], origem: OrigemExecucao) -> 
             sessao.add(execucao)
     except IntegrityError:  # o único jeito de este insert violar uma regra do banco
         raise ExecucaoEmAndamento("já há uma execução em andamento") from None
-    log.info("Execução %d: iniciada, origem %s", execucao.IDExecucao, origem)
+    with log_da_execucao(execucao.IDExecucao):
+        log.info("registrada, origem %s", origem, extra=evento("ExecucaoRegistrada", Origem=origem))
     return execucao.IDExecucao
 
 
@@ -70,61 +74,74 @@ def rodar_execucao(
     fila: Fila,
     abrir_robo: AbrirRobo,
     tentativas: int = 1,
+    pasta_logs: Path | None = None,
 ) -> Execucao:
     """Processa os pendentes e registra cada paciente assim que ele termina.
 
     A fila é a fonte da verdade do que falta fazer. O navegador só abre se houver
     pendentes. `tentativas` é o máximo de vezes que cada paciente é tentado; só as
-    falhas passageiras ganham uma nova tentativa.
+    falhas passageiras ganham uma nova tentativa. Com `pasta_logs`, os eventos da
+    execução vão também para um arquivo próprio, nessa pasta.
 
     A execução sempre termina registrada: com o status que sai dos pacientes, ou com
     FALHA e a mensagem, se a fila não respondeu, o navegador não abriu ou o processo
     foi interrompido. Devolve a execução com os itens.
     """
-    try:
-        if tentativas < 1:
-            raise ValueError("tentativas deve ser pelo menos 1")
-        itens = fila.pendentes()
-        log.info("Execução %d: %d paciente(s) pendente(s) na fila", id_execucao, len(itens))
-        if itens:
-            with abrir_robo() as robo:
-                for item in itens:
-                    resultado = processar_item(item, fila, robo, tentativas)
-                    _registrar_item(sessoes, id_execucao, resultado)
-    except (FalhaDefinitiva, FalhaPassageira) as erro:  # só a leitura da fila chega aqui
-        return _finalizar(sessoes, id_execucao, f"não deu para ler a fila: {erro}")
-    except Exception as erro:  # o navegador não abriu, ou um defeito fora dos pacientes
-        log.exception("Execução %d: erro inesperado", id_execucao)
-        return _finalizar(sessoes, id_execucao, f"erro inesperado: {erro}")
-    except BaseException:  # Ctrl+C ou o processo sendo encerrado: registra e deixa sair
-        _finalizar(sessoes, id_execucao, "execução interrompida")
-        raise
-    return _finalizar(sessoes, id_execucao)
+    with log_da_execucao(id_execucao, pasta_logs):
+        try:
+            if tentativas < 1:
+                raise ValueError("tentativas deve ser pelo menos 1")
+            itens = fila.pendentes()
+            log.info(
+                "%d paciente(s) pendente(s) na fila",
+                len(itens),
+                extra=evento("FilaLida", Pendentes=len(itens)),
+            )
+            if itens:
+                with abrir_robo() as robo:
+                    for item in itens:
+                        resultado = processar_item(item, fila, robo, tentativas)
+                        _registrar_item(sessoes, id_execucao, resultado)
+        except (FalhaDefinitiva, FalhaPassageira) as erro:  # só a leitura da fila chega aqui
+            return _finalizar(sessoes, id_execucao, f"não deu para ler a fila: {erro}")
+        except Exception as erro:  # o navegador não abriu, ou um defeito fora dos pacientes
+            log.exception("erro inesperado", extra=evento("ErroInesperado"))
+            return _finalizar(sessoes, id_execucao, f"erro inesperado: {erro}")
+        except BaseException:  # Ctrl+C ou o processo sendo encerrado: registra e deixa sair
+            _finalizar(sessoes, id_execucao, "execução interrompida")
+            raise
+        return _finalizar(sessoes, id_execucao)
 
 
 def processar_item(item: ItemFila, fila: Fila, robo: Robo, tentativas: int) -> ResultadoItem:
-    log.info("Ordem %d: %s", item.ordem, item.paciente)
-    paciente = _Paciente(item, fila, robo)
-    for tentativa in range(1, tentativas + 1):
-        try:
-            status, mensagem = paciente.agendar_e_tirar_da_fila()
-        except FalhaPassageira as erro:
-            if tentativa < tentativas:
-                log.warning(
-                    "Ordem %d: a tentativa %d de %d falhou, tentando de novo: %s",
-                    item.ordem,
-                    tentativa,
-                    tentativas,
-                    erro,
-                )
-                continue
-            return _falhou(item, robo, tentativa, erro, f"FALHA em {tentativa} tentativa(s)")
-        except FalhaDefinitiva as erro:
-            return _falhou(item, robo, tentativa, erro, "FALHA, sem nova tentativa")
-        except Exception as erro:  # a falha num paciente não interrompe os demais
-            return _falhou(item, robo, tentativa, erro, "FALHA inesperada", com_traceback=True)
-        log.info("Ordem %d: %s", item.ordem, status)
-        return ResultadoItem(item.ordem, item.paciente, status, tentativa, mensagem)
+    """Um paciente, com as novas tentativas. Termina sempre num único evento
+    PacienteConcluido, com o status, as tentativas e a duração."""
+    with log_do_paciente(item.ordem):
+        log.info(
+            "começando: %s", item.paciente, extra=evento("PacienteIniciado", Paciente=item.paciente)
+        )
+        paciente = _Paciente(item, fila, robo)
+        for tentativa in range(1, tentativas + 1):
+            try:
+                status, mensagem = paciente.agendar_e_tirar_da_fila()
+            except FalhaPassageira as erro:
+                if tentativa < tentativas:
+                    log.warning(
+                        "a tentativa %d de %d falhou, tentando de novo: %s",
+                        tentativa,
+                        tentativas,
+                        erro,
+                        extra=evento(
+                            "TentativaFalhou", Tentativa=tentativa, MensagemErro=str(erro)
+                        ),
+                    )
+                    continue
+                return paciente.falhou(tentativa, erro, f"FALHA em {tentativa} tentativa(s)")
+            except FalhaDefinitiva as erro:
+                return paciente.falhou(tentativa, erro, "FALHA, sem nova tentativa")
+            except Exception as erro:  # a falha num paciente não interrompe os demais
+                return paciente.falhou(tentativa, erro, "FALHA inesperada", com_traceback=True)
+            return paciente.concluiu(status, tentativa, mensagem)
 
 
 def status_da_execucao(status_dos_itens: list[StatusItem]) -> StatusExecucao:
@@ -147,6 +164,7 @@ class _Paciente:
         self.fila = fila
         self.robo = robo
         self.tentou_agendar = False
+        self.inicio = time.monotonic()
 
     def agendar_e_tirar_da_fila(self) -> tuple[StatusItem, str | None]:
         """Ele só sai da fila depois que a consulta está na tabela."""
@@ -155,7 +173,10 @@ class _Paciente:
             _tirar_da_fila(self.fila, self.item)
             if self.tentou_agendar:
                 # Uma tentativa anterior confirmou, e a falha veio depois.
-                log.info("Ordem %d: a tentativa anterior já tinha agendado", self.item.ordem)
+                log.info(
+                    "a tentativa anterior já tinha agendado",
+                    extra=evento("AgendadoNaTentativaAnterior"),
+                )
                 return StatusItem.SUCESSO, None
             # Uma execução anterior agendou e parou antes de tirar o paciente da fila.
             return StatusItem.IGNORADO, "a consulta já estava agendada"
@@ -164,36 +185,55 @@ class _Paciente:
         _tirar_da_fila(self.fila, self.item)
         return StatusItem.SUCESSO, None
 
+    def concluiu(
+        self, status: StatusItem, tentativas: int, mensagem: str | None = None
+    ) -> ResultadoItem:
+        detalhe = f": {mensagem}" if mensagem else ""
+        log.info(
+            "%s em %d tentativa(s)%s",
+            status,
+            tentativas,
+            detalhe,
+            extra=self._conclusao(status, tentativas),
+        )
+        return ResultadoItem(self.item.ordem, self.item.paciente, status, tentativas, mensagem)
 
-def _falhou(
-    item: ItemFila,
-    robo: Robo,
-    tentativas: int,
-    erro: Exception,
-    resumo: str,
-    com_traceback: bool = False,
-) -> ResultadoItem:
-    """Registra a falha numa linha, com o print da tela. O traceback só vai nas
-    inesperadas, que são defeitos do robô; nas previstas, a mensagem basta."""
-    evidencia = robo.capturar_tela(f"ordem-{item.ordem}")
-    log.error(
-        "Ordem %d: %s: %s (print: %s)",
-        item.ordem,
-        resumo,
-        erro,
-        evidencia or "não salvo",
-        exc_info=erro if com_traceback else None,
-    )
-    return ResultadoItem(
-        item.ordem, item.paciente, StatusItem.FALHA, tentativas, str(erro), evidencia
-    )
+    def falhou(
+        self, tentativas: int, erro: Exception, resumo: str, com_traceback: bool = False
+    ) -> ResultadoItem:
+        """Registra a falha numa linha, com o print da tela. O traceback só vai nas
+        inesperadas, que são defeitos do robô; nas previstas, a mensagem basta."""
+        evidencia = self.robo.capturar_tela(f"ordem-{self.item.ordem}")
+        log.error(
+            "%s: %s (print: %s)",
+            resumo,
+            erro,
+            evidencia or "não salvo",
+            exc_info=erro if com_traceback else None,
+            extra=self._conclusao(
+                StatusItem.FALHA, tentativas, MensagemErro=str(erro), EvidenciaCaminho=evidencia
+            ),
+        )
+        return ResultadoItem(
+            self.item.ordem, self.item.paciente, StatusItem.FALHA, tentativas, str(erro), evidencia
+        )
+
+    def _conclusao(self, status: StatusItem, tentativas: int, **dados) -> dict:
+        """O evento PacienteConcluido, que fecha o paciente, com ou sem falha."""
+        return evento(
+            "PacienteConcluido",
+            Status=status,
+            Tentativas=tentativas,
+            DuracaoSegundos=round(time.monotonic() - self.inicio, 3),
+            **dados,
+        )
 
 
 def _tirar_da_fila(fila: Fila, item: ItemFila) -> None:
     try:
         fila.remover(item.ordem)
     except ItemJaRemovido:
-        log.warning("Ordem %d: já tinha saído da fila", item.ordem)
+        log.warning("já tinha saído da fila", extra=evento("JaSaiuDaFila"))
 
 
 def _registrar_item(sessoes: sessionmaker[Session], id_execucao: int, r: ResultadoItem) -> None:
@@ -235,16 +275,25 @@ def _finalizar(
             execucao.Status = status_da_execucao(status_dos_itens)
         execucao.MensagemErro = mensagem_erro
 
-    if mensagem_erro:
-        log.error("Execução %d: FALHA: %s", id_execucao, mensagem_erro)
-    log.info(
-        "Execução %d: %s em %.1f s; %d paciente(s), %d sucesso(s), %d falha(s)",
-        id_execucao,
+    log.log(
+        logging.ERROR if mensagem_erro else logging.INFO,
+        "%s em %.1f s; %d paciente(s), %d sucesso(s), %d falha(s)%s",
         execucao.Status,
         execucao.DuracaoSegundos,
         execucao.TotalItens,
         execucao.TotalSucesso,
         execucao.TotalFalha,
+        f": {mensagem_erro}" if mensagem_erro else "",
+        extra=evento(
+            "ExecucaoFinalizada",
+            Origem=execucao.Origem,
+            Status=execucao.Status,
+            DuracaoSegundos=execucao.DuracaoSegundos,
+            TotalItens=execucao.TotalItens,
+            TotalSucesso=execucao.TotalSucesso,
+            TotalFalha=execucao.TotalFalha,
+            MensagemErro=mensagem_erro,
+        ),
     )
     return execucao
 

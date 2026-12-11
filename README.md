@@ -31,6 +31,36 @@ Cada execução fica registrada no banco da `DATABASE_URL`, por padrão o arquiv
 SQLite `hexa-saude.db`: a execução quando começa, cada paciente assim que
 termina e, no fim, a duração, os totais e o status.
 
+## Logs
+
+Cada linha de log é um evento, com o `IDExecucao` e a `Ordem` do paciente. No
+console, ela é legível:
+
+```text
+2026-12-11 19:30:52,068 WARNING [execução 7 · ordem 3] a tentativa 1 de 3 falhou, tentando de novo: ...
+```
+
+Cada execução grava também os seus eventos em `logs/execucao-<IDExecucao>.jsonl`
+(a pasta vem da `PASTA_LOGS` e fica fora do Git), uma linha de JSON por evento:
+
+```json
+{"Hora": "2026-12-11T22:30:52.068+00:00", "Nivel": "WARNING", "Modulo": "app.execucao", "IDExecucao": 7, "Ordem": 3, "Evento": "TentativaFalhou", "Mensagem": "...", "Tentativa": 1, "MensagemErro": "..."}
+```
+
+Os eventos: `ExecucaoRegistrada` (só no console), `FilaLida`, `PacienteIniciado`,
+`TentativaFalhou`, `AgendadoNaTentativaAnterior`, `JaSaiuDaFila`, `PrintNaoSalvo`,
+`PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado` e `ExecucaoFinalizada`.
+Todo paciente termina num único `PacienteConcluido`, com o `Status`, as
+`Tentativas` e a `DuracaoSegundos`; a falha vem com a `MensagemErro`, o print e,
+se for um erro inesperado, o `Traceback`.
+
+O JSON está pronto para uma ferramenta de monitoramento. Sem uma, o `jq` já
+responde perguntas como "quais pacientes falharam?":
+
+```sh
+jq 'select(.Evento == "PacienteConcluido" and .Status == "FALHA")' logs/execucao-7.jsonl
+```
+
 ## Premissas
 
 O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:

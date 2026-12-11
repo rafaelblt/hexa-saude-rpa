@@ -16,6 +16,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 from app.config import Configuracao
 from app.erros import FalhaDefinitiva, FalhaPassageira
 from app.fila import ItemFila
+from app.logs import evento
 from app.navegador import abrir_navegador
 
 log = logging.getLogger(__name__)
@@ -121,9 +122,13 @@ class RoboAgendamento:
             # serviria de evidência.
             if self.bot.driver.save_screenshot(str(caminho)):
                 return str(caminho)
-            log.warning("Não deu para salvar o print em %s", caminho)
+            log.warning("não deu para salvar o print em %s", caminho, extra=evento("PrintNaoSalvo"))
         except Exception as erro:
-            log.warning("Não deu para capturar a tela: %s", _primeira_linha(str(erro)))
+            log.warning(
+                "não deu para capturar a tela: %s",
+                _primeira_linha(str(erro)),
+                extra=evento("PrintNaoSalvo"),
+            )
         return None
 
     # ---------- entrada ----------
@@ -292,7 +297,11 @@ def abrir_robo(config: Configuracao) -> Iterator[RoboAgendamento]:
         try:
             bot.stop_browser()
         except Exception as erro:  # o Chrome já tinha caído; os pacientes já estão registrados
-            log.warning("Não deu para fechar o navegador: %s", _primeira_linha(str(erro)))
+            log.warning(
+                "não deu para fechar o navegador: %s",
+                _primeira_linha(str(erro)),
+                extra=evento("NavegadorNaoFechou"),
+            )
 
 
 def _primeira_linha(texto: str) -> str:

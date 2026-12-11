@@ -1,3 +1,5 @@
+import json
+import logging
 from contextlib import contextmanager, nullcontext
 
 import pytest
@@ -12,6 +14,7 @@ from app.execucao import (
     status_da_execucao,
 )
 from app.fila import FilaIndisponivel, ItemJaRemovido
+from app.logs import caminho_do_log
 from tests.exemplos import item_exemplo
 
 
@@ -284,6 +287,49 @@ def test_uma_execucao_por_vez():
 
     rodar_execucao(sessoes, primeira, FilaFalsa([], []), lambda: nullcontext(RoboFalso([])))
     assert iniciar_execucao(sessoes, OrigemExecucao.MANUAL) == primeira + 1
+
+
+def test_o_log_da_execucao_conta_o_que_aconteceu_com_cada_paciente(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    eventos = []
+    fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
+    erros = {1: [FalhaPassageira("a página demorou")], 2: [FalhaDefinitiva("recusou")]}
+    robo = RoboFalso(eventos, erros=erros)
+    sessoes = abrir_banco("sqlite://")
+    id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+
+    rodar_execucao(sessoes, id_execucao, fila, lambda: nullcontext(robo), 3, tmp_path)
+
+    texto = caminho_do_log(tmp_path, id_execucao).read_text(encoding="utf-8")
+    linhas = [json.loads(linha) for linha in texto.splitlines()]
+    assert [(linha["Evento"], linha["Ordem"]) for linha in linhas] == [
+        ("FilaLida", None),
+        ("PacienteIniciado", 1),
+        ("TentativaFalhou", 1),
+        ("PacienteConcluido", 1),
+        ("PacienteIniciado", 2),
+        ("PacienteConcluido", 2),
+        ("ExecucaoFinalizada", None),
+    ]
+    assert {linha["IDExecucao"] for linha in linhas} == {id_execucao}
+
+    # Cada paciente fecha num único PacienteConcluido: é o que se conta para monitorar.
+    sucesso, falha = [linha for linha in linhas if linha["Evento"] == "PacienteConcluido"]
+    assert (sucesso["Status"], sucesso["Tentativas"]) == ("SUCESSO", 2)
+    assert (falha["Status"], falha["Tentativas"], falha["Nivel"]) == ("FALHA", 1, "ERROR")
+    assert (falha["MensagemErro"], falha["EvidenciaCaminho"]) == (
+        "recusou",
+        "evidencias/ordem-2.png",
+    )
+    assert sucesso["DuracaoSegundos"] >= 0
+
+    final = linhas[-1]
+    assert (final["Status"], final["TotalItens"], final["TotalSucesso"], final["TotalFalha"]) == (
+        "SUCESSO_PARCIAL",
+        2,
+        1,
+        1,
+    )
 
 
 def test_tentativas_menor_que_1_vira_falha_da_execucao():

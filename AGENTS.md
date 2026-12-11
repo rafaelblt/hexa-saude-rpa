@@ -22,6 +22,8 @@ execução no banco. Ainda sem a API e o agendador.
   `abrir_robo`, que abre e fecha o Chrome em volta do robô.
 - `app/execucao.py`: inicia uma execução, percorre a fila, decide o status de
   cada paciente e registra tudo no banco.
+- `app/logs.py`: os logs como eventos, legíveis no console e em JSON no arquivo
+  de cada execução.
 - `tests/`: testes sem navegador nem rede.
 - `.github/workflows/ci.yml`: o CI, que roda as mesmas checagens a cada push.
 
@@ -36,9 +38,12 @@ uv run lint-imports          # regras de arquitetura, no pyproject.toml
 uv run pytest                # testes
 ```
 
-A regra de imports: a execução (`app/execucao.py`) não importa a tela
-(`app/robo.py`, `app/navegador.py`), nem o BotCity ou o Selenium. Ela recebe o
-robô pronto, e por isso é testada com um robô falso.
+As regras de imports:
+
+- A execução (`app/execucao.py`) não importa a tela (`app/robo.py`,
+  `app/navegador.py`), nem o BotCity ou o Selenium. Ela recebe o robô pronto, e
+  por isso é testada com um robô falso.
+- O banco (`app/banco.py`) é a base: não importa a fila, a tela nem a execução.
 
 ## Como trabalhar
 
@@ -54,6 +59,10 @@ robô pronto, e por isso é testada com um robô falso.
   nova tentativa). As duas vão para o log numa linha; qualquer outra exceção é
   defeito e vai com o traceback. Cada tentativa recomeça da tela e confere a
   tabela antes de agendar, para nunca agendar duas vezes.
+- Logs: cada linha é um evento, com `extra=evento("Nome", Campo=valor)` e os
+  campos em PascalCase. O `IDExecucao` e a `Ordem` entram sozinhos, pelo
+  contexto; não os repita na mensagem. Nenhuma linha leva a URL da fila, que
+  contém o protocolo.
 - Esperas sempre explícitas: o `find_element` do BotCity com `waiting_time`, ou
   o `WebDriverWait` do Selenium pelo `bot.driver`. Nunca `bot.wait` nem `sleep`.
 - Protocolo, URLs e banco só por variáveis de ambiente (`.env`, fora do Git).

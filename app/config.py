@@ -17,6 +17,7 @@ class Configuracao(BaseSettings):
     espera_segundos: float = 10
     tentativas: int = Field(default=3, ge=1)  # por paciente, só nas falhas passageiras
     pasta_evidencias: Path = Path("evidencias")
+    pasta_logs: Path = Path("logs")
     database_url: str = "sqlite:///hexa-saude.db"
     chrome_bin: str | None = None
     chromedriver: str | None = None
