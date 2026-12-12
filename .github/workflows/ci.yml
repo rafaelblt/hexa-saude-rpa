@@ -26,6 +26,10 @@ jobs:
       - name: Regras de imports
         run: uv run lint-imports
 
-      # Sem navegador nem rede: a plataforma real nunca é chamada no CI.
+      # A plataforma real nunca é chamada no CI.
       - name: Testes
-        run: uv run pytest
+        run: uv run pytest -m "not navegador"
+
+      # O robô no Chrome do runner, contra a réplica local da plataforma (tests/replica).
+      - name: Testes do robô no navegador
+        run: uv run pytest -m navegador
