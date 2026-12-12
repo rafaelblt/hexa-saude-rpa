@@ -1,0 +1,7 @@
+# A imagem leva só o código e as dependências. O .env, com o protocolo, nunca
+# entra nela: o compose passa as variáveis ao container.
+*
+!app/
+!pyproject.toml
+!uv.lock
+**/__pycache__

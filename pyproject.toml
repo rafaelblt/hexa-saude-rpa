@@ -10,6 +10,7 @@ dependencies = [
     "botcity-framework-web>=1.1.1",
     "fastapi>=0.168.0",
     "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     # O BotCity importa o undetected-chromedriver, que ainda usa o distutils,
     # removido do Python 3.12; o setuptools traz um substituto.

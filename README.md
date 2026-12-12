@@ -30,8 +30,31 @@ falha deixa um print da tela em `evidencias/`, que fica fora do Git porque a
 tela mostra o protocolo.
 
 Cada execução fica registrada no banco da `DATABASE_URL`, por padrão o arquivo
-SQLite `hexa-saude.db`: a execução quando começa, cada paciente assim que
-termina e, no fim, a duração, os totais e o status.
+SQLite `hexa-saude.db` (no Docker, o PostgreSQL): a execução quando começa,
+cada paciente assim que termina e, no fim, a duração, os totais e o status.
+
+## Com Docker
+
+O `compose.yaml` sobe a API, com o agendador e o Chromium, e o PostgreSQL onde
+ficam as execuções. Pré-requisito: Docker com o Compose.
+
+```sh
+cp .env.example .env         # e preencha o PROTOCOLO
+docker compose up --build    # a API, em http://127.0.0.1:8000/docs
+```
+
+- Do `.env`, o compose passa ao container só a URL da plataforma, o protocolo e
+  o ritmo do robô (`ESPERA_SEGUNDOS`, `TENTATIVAS` e `INTERVALO_MINUTOS`). O
+  banco, o Chromium e as pastas são do container. Sem o protocolo, o compose
+  nem sobe.
+- A API só atende nesta máquina, em `127.0.0.1`: ela não tem autenticação, e o
+  `POST` dispara o robô.
+- Os prints e os logs de cada execução ficam no volume `dados`; o
+  `docker compose cp api:/dados ./dados` os copia para a máquina. O console
+  sai em `docker compose logs -f api`.
+- O `docker compose down` para tudo e mantém o banco; com `-v`, apaga também o
+  banco, os prints e os logs.
+- O `docker stop` espera até 2 minutos a execução em andamento terminar.
 
 ## API
 
@@ -138,7 +161,8 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   que as duas sejam pedidas no mesmo instante: pela API, com 409; pelo job,
   ignorada, com o evento `ExecucaoAgendadaIgnorada` no log. A recusada não vira
   registro em `Execucao`: o enunciado não tem um status para ela, e registrá-la
-  como `FALHA` distorceria as métricas.
+  como `FALHA` distorceria as métricas. No PostgreSQL, a recusada gasta um
+  número da sequência, e o `IDExecucao` pula um; no SQLite, não.
 - **Taxa de sucesso:** é o percentual de sucesso entre os pacientes que o robô
   tentou agendar, `sucesso / (sucesso + falha) × 100`, somando todas as
   execuções. Os `IGNORADO` ficam fora da conta, porque já estavam agendados e
@@ -155,7 +179,7 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   ela terminar. Uma execução agendada que atrasa (a API demorando a subir, a
   máquina que dormiu) roda mesmo assim, em vez de ser pulada.
 - **Execução presa:** se o processo para sem conseguir registrar o fim (um
-  `docker stop` que não espera o robô, um `kill`, uma queda de energia), a
+  `docker stop` que passa do prazo, um `kill -9`, uma queda de energia), a
   execução fica `EM_ANDAMENTO` e recusa as próximas. Ao subir, a API a encerra
   com `FALHA` e a mensagem "interrompida: a API parou antes do fim", contando
   os pacientes já registrados, antes de ligar o agendador, para que a primeira
@@ -172,3 +196,6 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
 - **Datas e horas:** guardadas em UTC.
 - **Estrutura do banco:** criada pelo `create_all` do SQLAlchemy ao abrir o
   banco, que só cria as tabelas que faltam. Sem migrations.
+- **Container como root:** assim, o BotCity já abre o Chromium com
+  `--no-sandbox`, que é como o Chrome costuma rodar em container. O container
+  tem um processo só e abre só a plataforma.

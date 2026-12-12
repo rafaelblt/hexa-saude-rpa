@@ -7,13 +7,13 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 
 ## Estado
 
-A API sobe com `uv run uvicorn app.servidor:criar_app --factory`, dispara o
-robô e mostra as execuções e as métricas; o agendador sobe junto e roda o robô
-na hora e depois a cada 30 minutos. Antes, a API encerra a execução que ficou
-presa. A linha de comando, para o desenvolvimento, sobe a API (`uv run python
--m app api`), roda o robô (`uv run python -m app executar`), mostra a fila, a
-reseta, lista as execuções e destrava uma execução presa. Faltam o Docker, o
-PostgreSQL e o README final.
+A API sobe com `uv run uvicorn app.servidor:criar_app --factory`, ou com
+`docker compose up --build`, ao lado do PostgreSQL. Ela dispara o robô e mostra
+as execuções e as métricas; o agendador sobe junto e roda o robô na hora e
+depois a cada 30 minutos. Antes, a API encerra a execução que ficou presa. A
+linha de comando, para o desenvolvimento, sobe a API (`uv run python -m app
+api`), roda o robô (`uv run python -m app executar`), mostra a fila, a reseta,
+lista as execuções e destrava uma execução presa. Falta o README final.
 
 ## Onde está cada coisa
 
@@ -41,6 +41,8 @@ PostgreSQL e o README final.
 - `app/logs.py`: os logs como eventos, legíveis no console e em JSON no arquivo
   de cada execução.
 - `tests/`: testes sem navegador nem rede.
+- `Dockerfile` e `compose.yaml`: a API com o Chromium e o PostgreSQL. O
+  `.dockerignore` deixa na imagem só o código e as dependências, nunca o `.env`.
 - `.github/workflows/ci.yml`: o CI, que roda as mesmas checagens a cada push.
 
 ## Checagens

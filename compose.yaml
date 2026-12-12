@@ -1,0 +1,48 @@
+# docker compose up --build: a API em http://127.0.0.1:8000/docs, com o agendador,
+# e o PostgreSQL onde ficam as execuções.
+services:
+  api:
+    build: .
+    # Só nesta máquina: a API não tem autenticação, e o POST dispara o robô.
+    ports:
+      - "127.0.0.1:8000:8000"
+    # Do .env, só o que é da plataforma e do ritmo do robô. O banco, o Chromium e
+    # as pastas são do container, e um .env feito para a máquina não os muda.
+    environment:
+      URL_PLATAFORMA: ${URL_PLATAFORMA:?preencha a URL_PLATAFORMA no .env}
+      PROTOCOLO: ${PROTOCOLO:?preencha o PROTOCOLO no .env}
+      ESPERA_SEGUNDOS:
+      TENTATIVAS:
+      INTERVALO_MINUTOS:
+      DATABASE_URL: postgresql+psycopg://hexa:hexa@banco:5432/hexa
+    volumes:
+      - dados:/dados # os prints e os logs de cada execução
+    depends_on:
+      banco:
+        condition: service_healthy
+    # O tini como primeiro processo: repassa o sinal de parada à API e recolhe os
+    # processos que o Chromium deixa.
+    init: true
+    # O docker stop espera a execução em andamento terminar, em vez de matá-la
+    # em 10 s.
+    stop_grace_period: 2m
+    restart: unless-stopped
+
+  banco:
+    image: postgres:19-alpine
+    # Usuário e senha só deste banco, que não sai da rede do compose.
+    environment:
+      POSTGRES_USER: hexa
+      POSTGRES_PASSWORD: hexa
+      POSTGRES_DB: hexa
+    volumes:
+      - banco:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hexa -d hexa"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  dados:
+  banco:
