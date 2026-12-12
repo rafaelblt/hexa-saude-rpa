@@ -1,0 +1,102 @@
+"""A API de orquestração: dispara o robô e mostra as execuções e as métricas.
+
+Os contratos seguem o enunciado, em PascalCase, e os erros vêm como
+{"Mensagem": "..."}, no mesmo formato da API da plataforma. A API não conhece a
+tela: recebe pronta a função que roda uma execução, e por isso é testada com um
+robô falso. Quem monta as peças de verdade é o app/servidor.py.
+"""
+
+from datetime import datetime
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload, sessionmaker
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.banco import Execucao, OrigemExecucao, StatusExecucao, StatusItem
+
+# ---------- os contratos ----------
+
+
+class Contrato(BaseModel):
+    # Lidos direto dos objetos do banco, que já têm os mesmos nomes.
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ExecucaoResumo(Contrato):
+    """Uma execução, sem os pacientes."""
+
+    IDExecucao: int
+    Origem: OrigemExecucao
+    Status: StatusExecucao
+    IniciadoEm: datetime
+    FinalizadoEm: datetime | None
+    DuracaoSegundos: float | None
+    TotalItens: int
+    TotalSucesso: int
+    TotalFalha: int
+    MensagemErro: str | None
+
+
+class ItemProcessado(Contrato):
+    """O resultado de um paciente da fila dentro da execução."""
+
+    IDExecucaoItem: int
+    Ordem: int
+    Paciente: str
+    Status: StatusItem
+    Tentativas: int
+    MensagemErro: str | None
+    EvidenciaCaminho: str | None
+    ProcessadoEm: datetime
+
+
+class ExecucaoDetalhe(ExecucaoResumo):
+    """Uma execução, com os pacientes processados, na ordem da fila."""
+
+    Itens: list[ItemProcessado]
+
+
+class Erro(Contrato):
+    Mensagem: str
+
+
+# ---------- a API ----------
+
+
+def criar_api(sessoes: sessionmaker[Session]) -> FastAPI:
+    """A API, ligada ao banco das execuções."""
+    api = FastAPI(
+        title="Hexa Saúde RPA",
+        description="Dispara o robô de agendamento e mostra as execuções e as métricas.",
+    )
+
+    @api.exception_handler(StarletteHTTPException)
+    async def erro_no_formato_da_plataforma(request: Request, erro: StarletteHTTPException):
+        return JSONResponse({"Mensagem": erro.detail}, erro.status_code, headers=erro.headers)
+
+    @api.get("/execucoes", summary="O histórico de execuções, da mais nova para a mais antiga")
+    def listar_execucoes(
+        Limite: int = Query(50, ge=1, le=500, description="Quantas execuções devolver"),
+    ) -> list[ExecucaoResumo]:
+        with sessoes() as sessao:
+            ultimas = sessao.scalars(
+                select(Execucao).order_by(Execucao.IDExecucao.desc()).limit(Limite)
+            )
+            return [ExecucaoResumo.model_validate(execucao) for execucao in ultimas]
+
+    @api.get(
+        "/execucoes/{IDExecucao}",
+        summary="Uma execução, com os pacientes processados",
+        responses={404: {"model": Erro}},
+    )
+    def detalhar_execucao(IDExecucao: int) -> ExecucaoDetalhe:
+        with sessoes() as sessao:
+            execucao = sessao.get(Execucao, IDExecucao, options=[selectinload(Execucao.Itens)])
+            if execucao is None:
+                raise HTTPException(404, f"Execução {IDExecucao} não encontrada")
+            return ExecucaoDetalhe.model_validate(execucao)
+
+    return api

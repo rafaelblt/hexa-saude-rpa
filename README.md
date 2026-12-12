@@ -16,11 +16,11 @@ Pré-requisitos: Python 3.14, [uv](https://docs.astral.sh/uv/) e Google Chrome.
 ```sh
 cp .env.example .env     # e preencha o PROTOCOLO
 uv sync
-uv run python -m app executar  # uma execução: agenda os pendentes da fila
-uv run pytest                 # os testes, sem navegador nem rede
+uv run uvicorn app.servidor:criar_app --factory  # a API, em http://127.0.0.1:8000
+uv run pytest                                    # os testes, sem navegador nem rede
 ```
 
-O `executar` agenda de verdade na plataforma e tira os pacientes da fila.
+O robô agenda de verdade na plataforma e tira os pacientes da fila.
 
 Se um paciente falha por lentidão, rede ou porque a tela mudou no meio de uma
 ação (outro elemento cobriu o clique, ou a página desenhou o elemento de novo),
@@ -33,10 +33,22 @@ Cada execução fica registrada no banco da `DATABASE_URL`, por padrão o arquiv
 SQLite `hexa-saude.db`: a execução quando começa, cada paciente assim que
 termina e, no fim, a duração, os totais e o status.
 
+## API
+
+A API é o jeito principal de usar o robô. A documentação Swagger fica na
+própria API, em http://127.0.0.1:8000/docs. Os contratos estão em PascalCase,
+como no enunciado, e os erros vêm como `{"Mensagem": "..."}`, no mesmo formato
+da API da plataforma.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /execucoes` | O histórico, da execução mais nova para a mais antiga, sem os pacientes. `?Limite=N` devolve só as N últimas (padrão: 50). |
+| `GET /execucoes/{IDExecucao}` | Uma execução, com os pacientes processados, na ordem da fila. 404 se ela não existe. |
+
 ## Linha de comando
 
-O `uv run python -m app <comando>` reúne a execução e o que ajuda a testar o
-robô. Sem comando, mostra a ajuda; `-h` depois de um comando mostra as opções
+Para o desenvolvimento, o `uv run python -m app <comando>` reúne a execução e o
+que ajuda a testar o robô. Sem comando, mostra a ajuda; `-h` depois de um comando mostra as opções
 dele.
 
 | Comando | O que faz |

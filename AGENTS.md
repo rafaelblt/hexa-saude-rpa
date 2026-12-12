@@ -7,9 +7,11 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 
 ## Estado
 
-O robô roda pela linha de comando (`uv run python -m app executar`) e registra
-cada execução no banco. A mesma linha de comando mostra a fila, a reseta, lista
-as execuções e destrava uma execução presa. Ainda sem a API e o agendador.
+A API sobe com `uv run uvicorn app.servidor:criar_app --factory` e, por
+enquanto, só mostra as execuções. A linha de comando, para o desenvolvimento,
+roda o robô (`uv run python -m app executar`), mostra a fila, a reseta, lista as
+execuções e destrava uma execução presa. Faltam o disparo pela API, as métricas
+e o agendador.
 
 ## Onde está cada coisa
 
@@ -26,6 +28,10 @@ as execuções e destrava uma execução presa. Ainda sem a API e o agendador.
   cada paciente e registra tudo no banco.
 - `app/plataforma.py`: monta a fila e o robô de verdade em volta da execução;
   quem roda o robô passa por aqui.
+- `app/api.py`: a API, com os contratos em PascalCase; recebe o banco e o que
+  roda o robô.
+- `app/servidor.py`: monta a API com as peças de verdade; o uvicorn a sobe por
+  aqui.
 - `app/comandos.py`: a linha de comando, `python -m app <comando>`: executar,
   fila, resetar, execucoes e destravar.
 - `app/logs.py`: os logs como eventos, legíveis no console e em JSON no arquivo
@@ -49,6 +55,8 @@ As regras de imports:
 - A execução (`app/execucao.py`) não importa a tela (`app/robo.py`,
   `app/navegador.py`), nem o BotCity ou o Selenium. Ela recebe o robô pronto, e
   por isso é testada com um robô falso.
+- A API (`app/api.py`) também não importa a tela nem o `app/plataforma.py`:
+  recebe pronto o que roda o robô e é testada com um robô falso.
 - O banco (`app/banco.py`) é a base: não importa a fila, a tela nem a execução.
 
 ## Como trabalhar

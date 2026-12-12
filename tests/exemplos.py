@@ -1,8 +1,9 @@
-"""Dados de exemplo para os testes. Nenhum vem da fila real."""
+"""Dados de exemplo e uma fila e um robô falsos, para os testes. Nada vem da fila real."""
 
 from dataclasses import replace
 from datetime import date, time
 
+from app.erros import FalhaDefinitiva
 from app.fila import ItemFila
 
 
@@ -17,3 +18,45 @@ def item_exemplo(ordem: int = 1, **mudancas) -> ItemFila:
         tipo_consulta="Retorno",
     )
     return replace(item, **mudancas)
+
+
+class FilaFalsa:
+    """A fila em memória. Anota em `resets` cada resetar, com o manter_agendamentos."""
+
+    def __init__(self, pendentes=(), removidos=()):
+        self._pendentes = list(pendentes)
+        self._removidos = list(removidos)
+        self.resets = []
+
+    def pendentes(self):
+        return self._pendentes
+
+    def removidos(self):
+        return self._removidos
+
+    def remover(self, ordem):
+        pass
+
+    def resetar(self, manter_agendamentos=False):
+        self.resets.append(manter_agendamentos)
+        return self._removidos + self._pendentes
+
+
+class RoboFalso:
+    """Agenda todos, menos os de `recusar`, que a plataforma recusa."""
+
+    def __init__(self, recusar=()):
+        self.recusar = set(recusar)
+
+    def abrir_tela_de_agendamento(self):
+        pass
+
+    def ja_agendado(self, item):
+        return False
+
+    def agendar(self, item):
+        if item.ordem in self.recusar:
+            raise FalhaDefinitiva("a plataforma recusou")
+
+    def capturar_tela(self, nome):
+        return f"evidencias/{nome}.png"

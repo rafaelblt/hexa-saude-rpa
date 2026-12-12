@@ -11,51 +11,8 @@ from app.comandos import (
     mostrar_fila,
     resetar,
 )
-from app.erros import FalhaDefinitiva
 from app.execucao import execucao_em_andamento, iniciar_execucao, rodar_execucao
-from tests.exemplos import item_exemplo
-
-
-class FilaFalsa:
-    """A fila em memória. Anota em `resets` cada resetar, com o manter_agendamentos."""
-
-    def __init__(self, pendentes=(), removidos=()):
-        self._pendentes = list(pendentes)
-        self._removidos = list(removidos)
-        self.resets = []
-
-    def pendentes(self):
-        return self._pendentes
-
-    def removidos(self):
-        return self._removidos
-
-    def remover(self, ordem):
-        pass
-
-    def resetar(self, manter_agendamentos=False):
-        self.resets.append(manter_agendamentos)
-        return self._removidos + self._pendentes
-
-
-class RoboFalso:
-    """Agenda todos, menos os de `recusar`, que a plataforma recusa."""
-
-    def __init__(self, recusar=()):
-        self.recusar = set(recusar)
-
-    def abrir_tela_de_agendamento(self):
-        pass
-
-    def ja_agendado(self, item):
-        return False
-
-    def agendar(self, item):
-        if item.ordem in self.recusar:
-            raise FalhaDefinitiva("a plataforma recusou")
-
-    def capturar_tela(self, nome):
-        return f"evidencias/{nome}.png"
+from tests.exemplos import FilaFalsa, RoboFalso, item_exemplo
 
 
 def responder(monkeypatch, resposta: str) -> None:
