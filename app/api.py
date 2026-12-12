@@ -7,6 +7,7 @@ robô falso. Quem monta as peças de verdade é o app/servidor.py.
 """
 
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
@@ -75,12 +76,18 @@ class Erro(Contrato):
 # ---------- a API ----------
 
 
-def criar_api(sessoes: sessionmaker[Session], rodar: Callable[[int], object]) -> FastAPI:
+def criar_api(
+    sessoes: sessionmaker[Session],
+    rodar: Callable[[int], object],
+    ciclo_de_vida: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
+) -> FastAPI:
     """A API, ligada ao banco das execuções e a `rodar`, que recebe o IDExecucao de
-    uma execução já registrada e roda o robô nela até o fim."""
+    uma execução já registrada e roda o robô nela até o fim. O `ciclo_de_vida`, se
+    houver, roda ao subir e ao parar a API."""
     api = FastAPI(
         title="Hexa Saúde RPA",
         description="Dispara o robô de agendamento e mostra as execuções e as métricas.",
+        lifespan=ciclo_de_vida,
     )
 
     @api.exception_handler(StarletteHTTPException)

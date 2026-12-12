@@ -8,9 +8,10 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 ## Estado
 
 A API sobe com `uv run uvicorn app.servidor:criar_app --factory`, dispara o
-robô e mostra as execuções. A linha de comando, para o desenvolvimento,
+robô e mostra as execuções; o agendador sobe junto e roda o robô a cada 30
+minutos. A linha de comando, para o desenvolvimento,
 roda o robô (`uv run python -m app executar`), mostra a fila, a reseta, lista as
-execuções e destrava uma execução presa. Faltam as métricas e o agendador.
+execuções e destrava uma execução presa. Faltam as métricas.
 
 ## Onde está cada coisa
 
@@ -29,7 +30,9 @@ execuções e destrava uma execução presa. Faltam as métricas e o agendador.
   quem roda o robô passa por aqui.
 - `app/api.py`: a API, com os contratos em PascalCase; recebe o banco e o que
   roda o robô.
-- `app/servidor.py`: monta a API com as peças de verdade; o uvicorn a sobe por
+- `app/agendador.py`: o job do APScheduler, que roda o robô com Origem
+  `AGENDADA`.
+- `app/servidor.py`: monta a API e o agendador com as peças de verdade; o uvicorn a sobe por
   aqui.
 - `app/comandos.py`: a linha de comando, `python -m app <comando>`: executar,
   fila, resetar, execucoes e destravar.
@@ -54,8 +57,9 @@ As regras de imports:
 - A execução (`app/execucao.py`) não importa a tela (`app/robo.py`,
   `app/navegador.py`), nem o BotCity ou o Selenium. Ela recebe o robô pronto, e
   por isso é testada com um robô falso.
-- A API (`app/api.py`) também não importa a tela nem o `app/plataforma.py`:
-  recebe pronto o que roda o robô e é testada com um robô falso.
+- A API (`app/api.py`) e o agendador (`app/agendador.py`) também não importam
+  a tela nem o `app/plataforma.py`: recebem pronto o que roda o robô e são
+  testados com um robô falso.
 - O banco (`app/banco.py`) é a base: não importa a fila, a tela nem a execução.
 
 ## Como trabalhar

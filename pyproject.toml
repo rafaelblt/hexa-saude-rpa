@@ -5,6 +5,8 @@ description = "Robô que agenda consultas na plataforma da Clínica Hexa Saúde"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    # A série 4 do APScheduler ainda não é estável e muda toda a API.
+    "apscheduler>=3.11,<4",
     "botcity-framework-web>=1.1.1",
     "fastapi>=0.168.0",
     "httpx>=0.29.0",
@@ -38,9 +40,9 @@ source_modules = ["app.execucao"]
 forbidden_modules = ["app.robo", "app.navegador", "botcity", "selenium"]
 
 [[tool.importlinter.contracts]]
-name = "A API não depende da tela: recebe pronto o que roda o robô e é testada sem navegador"
+name = "A API e o agendador não dependem da tela: recebem pronto o que roda o robô"
 type = "forbidden"
-source_modules = ["app.api"]
+source_modules = ["app.api", "app.agendador"]
 forbidden_modules = ["app.plataforma", "app.robo", "app.navegador", "botcity", "selenium"]
 
 [[tool.importlinter.contracts]]

@@ -54,6 +54,15 @@ curl -X POST http://127.0.0.1:8000/execucoes
 curl http://127.0.0.1:8000/execucoes/4
 ```
 
+## Execução agendada
+
+O APScheduler sobe e para junto com a API e roda o robô a cada 30 minutos, com
+Origem `AGENDADA`. O intervalo vem da `INTERVALO_MINUTOS`; com
+`INTERVALO_MINUTOS=1`, dá para ver o job rodar logo. É o `BackgroundScheduler`:
+ele tem a sua própria thread e roda o robô numa thread do seu pool, sem travar
+a API. Ao parar a API, ele espera a execução agendada que estiver rodando
+terminar e registrar o fim.
+
 ## Linha de comando
 
 Para o desenvolvimento, o `uv run python -m app <comando>` reúne a execução e o
@@ -91,7 +100,8 @@ Cada execução grava também os seus eventos em `logs/execucao-<IDExecucao>.jso
 
 Os eventos: `ExecucaoRegistrada` (só no console), `FilaLida`, `PacienteIniciado`,
 `TentativaFalhou`, `AgendadoNaTentativaAnterior`, `JaSaiuDaFila`, `PrintNaoSalvo`,
-`PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado` e `ExecucaoFinalizada`.
+`PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado`, `ExecucaoFinalizada` e
+`ExecucaoAgendadaIgnorada` (só no console).
 Todo paciente termina num único `PacienteConcluido`, com o `Status`, as
 `Tentativas` e a `DuracaoSegundos`; a falha vem com a `MensagemErro`, o print e,
 se for um erro inesperado, o `Traceback`.
@@ -123,7 +133,13 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   em `MensagemErro`. Os pacientes já processados continuam registrados.
 - **Uma execução por vez:** quem garante é o banco, com um índice único que só
   vale para as execuções `EM_ANDAMENTO`. Uma segunda execução é recusada, mesmo
-  que as duas sejam pedidas no mesmo instante, e a recusada não é registrada.
+  que as duas sejam pedidas no mesmo instante: pela API, com 409; pelo job,
+  ignorada, com o evento `ExecucaoAgendadaIgnorada` no log. A recusada não vira
+  registro em `Execucao`: o enunciado não tem um status para ela, e registrá-la
+  como `FALHA` distorceria as métricas.
+- **Primeira execução agendada:** vem um intervalo depois de a API subir, e não
+  na hora. Assim, subir a API não dispara o robô sozinho; para rodar na hora,
+  há o `POST /execucoes`.
 - **Execução presa:** se o processo para sem conseguir registrar o fim (um
   `kill`, uma queda de energia), a execução fica `EM_ANDAMENTO` e recusa as
   próximas. Pela linha de comando, o `python -m app destravar` a encerra com

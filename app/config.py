@@ -16,6 +16,7 @@ class Configuracao(BaseSettings):
     headless: bool = True
     espera_segundos: float = 10
     tentativas: int = Field(default=3, ge=1)  # por paciente, só nas falhas passageiras
+    intervalo_minutos: int = Field(default=30, ge=1)  # entre as execuções agendadas
     pasta_evidencias: Path = Path("evidencias")
     pasta_logs: Path = Path("logs")
     database_url: str = "sqlite:///hexa-saude.db"
