@@ -93,3 +93,34 @@ def test_api_que_nao_responde_vira_fila_indisponivel_sem_mostrar_a_url():
         cliente(responder).remover(1)
 
     assert str(erro.value) == "a API da fila não respondeu (ConnectTimeout)"
+
+
+def test_removidos_pede_a_lista_completa_e_fica_so_com_os_que_sairam():
+    def responder(request):
+        assert (request.method, request.url.path) == ("GET", ROTA)
+        assert request.url.params["incluir_removidos"] == "true"
+        removido = ITEM_DA_API | {"Ordem": 2, "Removido": True, "RemovidoEm": "2026-12-10T16:54:41"}
+        return httpx.Response(200, json={"Itens": [ITEM_DA_API, removido]})
+
+    [item] = cliente(responder).removidos()
+
+    assert item.ordem == 2
+
+
+def test_resetar_apaga_os_agendamentos_por_padrao():
+    def responder(request):
+        assert (request.method, request.url.path) == ("PUT", f"{ROTA}/resetar")
+        assert "manter_agendamentos" not in request.url.params
+        return httpx.Response(200, json={"Itens": [ITEM_DA_API]})
+
+    [item] = cliente(responder).resetar()
+
+    assert item.ordem == 1
+
+
+def test_resetar_pode_manter_os_agendamentos():
+    def responder(request):
+        assert request.url.params["manter_agendamentos"] == "true"
+        return httpx.Response(200, json={"Itens": [ITEM_DA_API]})
+
+    cliente(responder).resetar(manter_agendamentos=True)

@@ -64,9 +64,25 @@ class ClienteFila:
             raise ItemJaRemovido(_mensagem(resposta))
         _verificar(resposta)
 
-    def _chamar(self, metodo: str, rota: str) -> httpx.Response:
+    # ---------- só para o desenvolvimento, pela linha de comando ----------
+
+    def removidos(self) -> list[ItemFila]:
+        """Os pacientes que já saíram da fila. A API só os lista com incluir_removidos."""
+        resposta = self._chamar("GET", self._rota, params={"incluir_removidos": "true"})
+        _verificar(resposta)
+        return [ItemFila.da_api(dados) for dados in resposta.json()["Itens"] if dados["Removido"]]
+
+    def resetar(self, manter_agendamentos: bool = False) -> list[ItemFila]:
+        """Devolve os 10 pacientes à fila e apaga as consultas agendadas do protocolo,
+        a não ser que receba manter_agendamentos. Devolve a fila como ficou."""
+        params = {"manter_agendamentos": "true"} if manter_agendamentos else None
+        resposta = self._chamar("PUT", f"{self._rota}/resetar", params=params)
+        _verificar(resposta)
+        return [ItemFila.da_api(dados) for dados in resposta.json()["Itens"]]
+
+    def _chamar(self, metodo: str, rota: str, params: dict | None = None) -> httpx.Response:
         try:
-            return self._http.request(metodo, rota)
+            return self._http.request(metodo, rota, params=params)
         except httpx.TransportError as erro:  # sem resposta: conexão, DNS, tempo esgotado
             # Só o nome do erro: a mensagem completa poderia trazer a URL, que contém o protocolo.
             raise FilaIndisponivel(f"a API da fila não respondeu ({type(erro).__name__})") from None
