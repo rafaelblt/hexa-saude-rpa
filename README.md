@@ -58,12 +58,11 @@ curl http://127.0.0.1:8000/metricas
 
 ## Execução agendada
 
-O APScheduler sobe e para junto com a API e roda o robô a cada 30 minutos, com
-Origem `AGENDADA`. O intervalo vem da `INTERVALO_MINUTOS`; com
-`INTERVALO_MINUTOS=1`, dá para ver o job rodar logo. É o `BackgroundScheduler`:
-ele tem a sua própria thread e roda o robô numa thread do seu pool, sem travar
-a API. Ao parar a API, ele espera a execução agendada que estiver rodando
-terminar e registrar o fim.
+O APScheduler sobe e para junto com a API. Ele roda o robô assim que a API
+sobe e depois a cada 30 minutos, com Origem `AGENDADA`; o intervalo vem da
+`INTERVALO_MINUTOS`. É o `BackgroundScheduler`: ele tem a sua própria thread e
+roda o robô numa thread do seu pool, sem travar a API. Ao parar a API, ele
+espera a execução agendada que estiver rodando terminar e registrar o fim.
 
 ## Linha de comando
 
@@ -147,14 +146,20 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   paciente tentado, a taxa vem vazia (`null`), e não 0.
 - **Duração média:** é a média das execuções com duração conhecida. As que
   ainda estão em andamento e as interrompidas ficam fora.
-- **Primeira execução agendada:** vem um intervalo depois de a API subir, e não
-  na hora. Assim, subir a API não dispara o robô sozinho; para rodar na hora,
-  há o `POST /execucoes`.
+- **Primeira execução agendada:** vem assim que a API sobe, e as seguintes a
+  cada intervalo. Depois de uma queda, os pacientes que ficaram na fila são
+  agendados logo, e não até 30 minutos depois. Rodar de novo é seguro: o robô
+  confere a tabela antes de agendar, e só há uma execução por vez. Com a fila
+  vazia, a execução termina em menos de um segundo, sem abrir o navegador. Com
+  pacientes na fila, um `POST /execucoes` logo depois de subir recebe 409 até
+  ela terminar. Uma execução agendada que atrasa (a API demorando a subir, a
+  máquina que dormiu) roda mesmo assim, em vez de ser pulada.
 - **Execução presa:** se o processo para sem conseguir registrar o fim (um
   `docker stop` que não espera o robô, um `kill`, uma queda de energia), a
   execução fica `EM_ANDAMENTO` e recusa as próximas. Ao subir, a API a encerra
   com `FALHA` e a mensagem "interrompida: a API parou antes do fim", contando
-  os pacientes já registrados. Ela pode fazer isso sem perguntar: nesse
+  os pacientes já registrados, antes de ligar o agendador, para que a primeira
+  execução agendada não seja recusada. Ela pode fazer isso sem perguntar: nesse
   momento nenhum robô dela está rodando, e só existe uma execução por vez.
 - **Quem roda o robô é a API.** A linha de comando é para o desenvolvimento e
   não deve rodar o robô contra o mesmo banco enquanto a API está no ar. Nela, o

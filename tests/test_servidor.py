@@ -1,9 +1,13 @@
+import threading
+from contextlib import nullcontext
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.banco import OrigemExecucao, abrir_banco
-from app.execucao import execucao_em_andamento, iniciar_execucao
+from app.execucao import execucao_em_andamento, iniciar_execucao, rodar_execucao
 from app.servidor import criar_app
+from tests.exemplos import FilaFalsa, RoboFalso
 
 
 @pytest.fixture
@@ -16,21 +20,47 @@ def ambiente(monkeypatch, tmp_path):
     return tmp_path
 
 
-def test_a_api_le_a_configuracao_e_abre_o_banco_dela(ambiente):
+class PlataformaFalsa:
+    """No lugar do robô na plataforma, uma fila vazia, sem rede. Avisa quando a
+    execução termina."""
+
+    def __init__(self):
+        self.terminou = threading.Event()
+
+    def __call__(self, config, sessoes, id_execucao):
+        robo = RoboFalso()
+        execucao = rodar_execucao(sessoes, id_execucao, FilaFalsa(), lambda: nullcontext(robo))
+        self.terminou.set()
+        return execucao
+
+
+@pytest.fixture
+def plataforma(monkeypatch):
+    """A API roda o robô assim que sobe: aqui, numa plataforma falsa."""
+    falsa = PlataformaFalsa()
+    monkeypatch.setattr("app.servidor.rodar_na_plataforma", falsa)
+    return falsa
+
+
+def test_ao_subir_a_api_roda_o_robo_e_marca_a_proxima_execucao(ambiente, plataforma):
     with TestClient(criar_app()) as cliente:
-        assert cliente.get("/execucoes").json() == []
-        # O agendador subiu junto: a próxima execução agendada está marcada.
-        assert cliente.get("/metricas").json()["ProximaExecucao"] is not None
+        assert plataforma.terminou.wait(timeout=5)
+        execucoes = cliente.get("/execucoes").json()
+        metricas = cliente.get("/metricas").json()
 
-    assert (ambiente / "teste.db").exists()
+    assert [(e["Origem"], e["Status"]) for e in execucoes] == [("AGENDADA", "SUCESSO")]
+    assert metricas["ProximaExecucao"] is not None
+    assert (ambiente / "teste.db").exists()  # o banco da configuração
 
 
-def test_ao_subir_encerra_a_execucao_que_ficou_presa(ambiente):
+def test_ao_subir_encerra_a_execucao_presa_antes_de_rodar_o_robo(ambiente, plataforma):
     # Uma execução que ficou EM_ANDAMENTO: a API anterior parou no meio dela.
     sessoes = abrir_banco(f"sqlite:///{ambiente / 'teste.db'}")
     presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
 
     with TestClient(criar_app()) as cliente:
+        # Se a presa ainda estivesse em andamento, a execução agendada seria ignorada.
+        assert plataforma.terminou.wait(timeout=5)
         execucao = cliente.get(f"/execucoes/{presa}").json()
 
     assert (execucao["Status"], execucao["MensagemErro"], execucao["DuracaoSegundos"]) == (
@@ -38,5 +68,4 @@ def test_ao_subir_encerra_a_execucao_que_ficou_presa(ambiente):
         "interrompida: a API parou antes do fim",
         None,
     )
-    # Destravada: a próxima execução não será recusada.
     assert execucao_em_andamento(sessoes) is None

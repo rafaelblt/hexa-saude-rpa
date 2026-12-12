@@ -1,5 +1,5 @@
-"""O job que roda o robô de tempos em tempos, por padrão a cada 30 minutos, com
-Origem AGENDADA.
+"""O job que roda o robô ao subir a API e depois de tempos em tempos, por padrão
+a cada 30 minutos, com Origem AGENDADA.
 
 O BackgroundScheduler do APScheduler tem a sua própria thread e roda cada job numa
 thread do seu pool: o robô, que é síncrono, não trava a API. O agendador sobe e
@@ -25,9 +25,8 @@ ID_DO_JOB = "execucao-agendada"
 def criar_agendador(
     sessoes: sessionmaker[Session], rodar: Callable[[int], object], intervalo_minutos: int
 ) -> BackgroundScheduler:
-    """O agendador, ainda parado, com o job. O intervalo conta a partir de agora:
-    criado e ligado ao subir a API, a primeira execução agendada vem um intervalo
-    depois."""
+    """O agendador, ainda parado, com o job: a primeira execução agendada vem
+    assim que ele liga, ao subir a API, e as seguintes a cada intervalo."""
     agendador = BackgroundScheduler(timezone=UTC)
     agendador.add_job(
         executar_agendada,
@@ -36,6 +35,12 @@ def criar_agendador(
         args=[sessoes, rodar],
         id=ID_DO_JOB,
         name="execução agendada do robô",
+        next_run_time=datetime.now(UTC),
+        # Quando o agendador liga, esse horário já passou, porque a API ainda
+        # estava subindo. Por padrão, o APScheduler pula a execução que atrasou
+        # mais de 1 s; sem limite, a atrasada roda mesmo assim, inclusive depois
+        # de a máquina dormir.
+        misfire_grace_time=None,
         # Se uma execução passar do intervalo, a próxima não começa por cima dela,
         # e as que atrasaram viram uma só.
         max_instances=1,
