@@ -12,12 +12,9 @@ Usa a mesma configuração do robô, lida do ambiente e do .env.
 
 import argparse
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
@@ -29,11 +26,10 @@ from app.execucao import (
     encerrar_execucao_presa,
     execucao_em_andamento,
     iniciar_execucao,
-    rodar_execucao,
 )
 from app.fila import ClienteFila, ItemFila
 from app.logs import caminho_do_log, configurar_logs
-from app.robo import abrir_robo
+from app.plataforma import abrir_fila, rodar_na_plataforma
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -50,10 +46,10 @@ def main(argv: list[str] | None = None) -> int:
             case "executar":
                 return executar(config, args.janela)
             case "fila":
-                with _abrir_fila(config) as fila:
+                with abrir_fila(config) as fila:
                     return mostrar_fila(fila, args.todos)
             case "resetar":
-                with _abrir_fila(config) as fila:
+                with abrir_fila(config) as fila:
                     return resetar(fila, args.manter_agendamentos, args.sim)
             case "execucoes" if args.id is None:
                 return listar_execucoes(abrir_banco(config.database_url), args.limite)
@@ -123,15 +119,7 @@ def executar(config: Configuracao, janela: bool = False) -> int:
         print(f"Execução recusada: {erro}. Tente de novo quando ela terminar.")
         print("Se nenhum robô está rodando, ela ficou presa: veja python -m app destravar")
         return 1
-    with _abrir_fila(config) as fila:
-        execucao = rodar_execucao(
-            sessoes,
-            id_execucao,
-            fila,
-            lambda: abrir_robo(config),
-            config.tentativas,
-            config.pasta_logs,
-        )
+    execucao = rodar_na_plataforma(config, sessoes, id_execucao)
     _mostrar_execucao(execucao, config.pasta_logs)
     return 0 if execucao.Status == StatusExecucao.SUCESSO else 1
 
@@ -232,12 +220,6 @@ def destravar(sessoes: sessionmaker[Session], pasta_logs: Path, sim: bool = Fals
 
 
 # ---------- o que os comandos usam ----------
-
-
-@contextmanager
-def _abrir_fila(config: Configuracao) -> Iterator[ClienteFila]:
-    with httpx.Client(base_url=config.url_plataforma, timeout=config.espera_segundos) as http:
-        yield ClienteFila(http, config.protocolo)
 
 
 def _confirmar(pergunta: str) -> bool:

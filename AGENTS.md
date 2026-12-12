@@ -24,6 +24,8 @@ as execuções e destrava uma execução presa. Ainda sem a API e o agendador.
   `abrir_robo`, que abre e fecha o Chrome em volta do robô.
 - `app/execucao.py`: inicia uma execução, percorre a fila, decide o status de
   cada paciente e registra tudo no banco.
+- `app/plataforma.py`: monta a fila e o robô de verdade em volta da execução;
+  quem roda o robô passa por aqui.
 - `app/comandos.py`: a linha de comando, `python -m app <comando>`: executar,
   fila, resetar, execucoes e destravar.
 - `app/logs.py`: os logs como eventos, legíveis no console e em JSON no arquivo
