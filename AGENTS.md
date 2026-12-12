@@ -7,8 +7,9 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 
 ## Estado
 
-O robô roda pela linha de comando (`uv run python -m app`) e registra cada
-execução no banco. Ainda sem a API e o agendador.
+O robô roda pela linha de comando (`uv run python -m app executar`) e registra
+cada execução no banco. A mesma linha de comando mostra a fila, a reseta, lista
+as execuções e destrava uma execução presa. Ainda sem a API e o agendador.
 
 ## Onde está cada coisa
 
@@ -16,12 +17,15 @@ execução no banco. Ainda sem a API e o agendador.
 - `app/banco.py`: o modelo de dados do enunciado (`Execucao`, `ExecucaoItem` e as
   enumerações) e a conexão com o banco.
 - `app/erros.py`: as falhas definitivas e passageiras, que guiam as novas tentativas.
-- `app/fila.py`: o cliente da API da fila (pendentes e remover).
+- `app/fila.py`: o cliente da API da fila (pendentes e remover; removidos e
+  resetar, só para a linha de comando).
 - `app/navegador.py`: abre o Chrome pelo BotCity, com o idioma e o driver.
 - `app/robo.py`: os passos na tela de agendamento, o que ela deve mostrar e o
   `abrir_robo`, que abre e fecha o Chrome em volta do robô.
 - `app/execucao.py`: inicia uma execução, percorre a fila, decide o status de
   cada paciente e registra tudo no banco.
+- `app/comandos.py`: a linha de comando, `python -m app <comando>`: executar,
+  fila, resetar, execucoes e destravar.
 - `app/logs.py`: os logs como eventos, legíveis no console e em JSON no arquivo
   de cada execução.
 - `tests/`: testes sem navegador nem rede.
@@ -70,8 +74,9 @@ As regras de imports:
   O protocolo nunca vai para código, teste, exemplo ou commit. A tela de
   agendamento mostra o protocolo, então os prints em `evidencias/` também
   ficam fora do Git e nunca entram no README.
-- `PUT .../resetar` apaga os agendamentos do protocolo, a não ser que receba
-  `manter_agendamentos=true`. Pode usar no desenvolvimento, mas avise antes. A
-  entrega exige a fila vazia e as consultas agendadas.
+- `PUT .../resetar` (`python -m app resetar`) apaga os agendamentos do
+  protocolo, a não ser que receba `manter_agendamentos=true`. Pode usar no
+  desenvolvimento, mas avise antes. A entrega exige a fila vazia e as consultas
+  agendadas.
 - Git: commits pequenos, no padrão Conventional Commits, em português. Commit
   e push só com pedido explícito.

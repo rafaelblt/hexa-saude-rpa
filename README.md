@@ -16,11 +16,11 @@ Pré-requisitos: Python 3.14, [uv](https://docs.astral.sh/uv/) e Google Chrome.
 ```sh
 cp .env.example .env     # e preencha o PROTOCOLO
 uv sync
-uv run python -m app     # uma execução: agenda os pendentes da fila
-uv run pytest            # os testes, sem navegador nem rede
+uv run python -m app executar  # uma execução: agenda os pendentes da fila
+uv run pytest                 # os testes, sem navegador nem rede
 ```
 
-O `python -m app` agenda de verdade na plataforma e tira os pacientes da fila.
+O `executar` agenda de verdade na plataforma e tira os pacientes da fila.
 
 Se um paciente falha por lentidão, rede ou porque a tela mudou no meio de uma
 ação (outro elemento cobriu o clique, ou a página desenhou o elemento de novo),
@@ -32,6 +32,25 @@ tela mostra o protocolo.
 Cada execução fica registrada no banco da `DATABASE_URL`, por padrão o arquivo
 SQLite `hexa-saude.db`: a execução quando começa, cada paciente assim que
 termina e, no fim, a duração, os totais e o status.
+
+## Linha de comando
+
+O `uv run python -m app <comando>` reúne a execução e o que ajuda a testar o
+robô. Sem comando, mostra a ajuda; `-h` depois de um comando mostra as opções
+dele.
+
+| Comando | O que faz |
+| --- | --- |
+| `executar [--janela]` | Uma execução de verdade: agenda os pendentes e os tira da fila. Com `--janela`, o Chrome abre com janela, para acompanhar o robô. |
+| `fila [--todos]` | Os pacientes pendentes na fila; com `--todos`, também os que já saíram. |
+| `resetar [--manter-agendamentos]` | Devolve os pacientes à fila, para testar de novo. A plataforma apaga junto as consultas agendadas do protocolo; com `--manter-agendamentos`, elas ficam, e a próxima execução marca os pacientes como `IGNORADO`. Pede confirmação (`-s` não pede). |
+| `execucoes [ID] [-n N]` | As últimas execuções do banco. Com um `IDExecucao`, os pacientes dela, com a mensagem e o print de cada falha. |
+| `destravar` | Encerra com `FALHA` a execução que ficou `EM_ANDAMENTO` porque o processo parou sem registrar o fim, e que recusaria as próximas. Pede confirmação (`-s` não pede). |
+
+Um teste do zero: `resetar`, `fila` (10 pendentes), `executar`, `execucoes`
+e `fila` de novo (vazia). Como o `resetar` apaga as consultas, depois dele é
+preciso rodar o robô até o fim: a entrega exige a fila vazia e as consultas
+agendadas.
 
 ## Logs
 
@@ -67,8 +86,8 @@ jq 'select(.Evento == "PacienteConcluido" and .Status == "FALHA")' logs/execucao
 
 O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
 
-- **Linha de comando:** a execução pedida pelo `python -m app` é registrada com
-  a origem `MANUAL`, como a pedida pela API.
+- **Linha de comando:** a execução pedida pelo `python -m app executar` é
+  registrada com a origem `MANUAL`, como a pedida pela API.
 - **Fila vazia:** a execução termina com `SUCESSO` e `TotalItens` 0, sem abrir o
   navegador.
 - **`IGNORADO`:** o paciente cuja consulta já estava na tabela, de uma execução
@@ -80,6 +99,12 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
 - **Uma execução por vez:** quem garante é o banco, com um índice único que só
   vale para as execuções `EM_ANDAMENTO`. Uma segunda execução é recusada, mesmo
   que as duas sejam pedidas no mesmo instante, e a recusada não é registrada.
+- **Execução presa:** se o processo para sem conseguir registrar o fim (um
+  `kill`, uma queda de energia), a execução fica `EM_ANDAMENTO` e recusa as
+  próximas. Pela linha de comando, o `python -m app destravar` a encerra com
+  `FALHA`, contando os pacientes já registrados. Ele pergunta antes, porque só
+  quem opera sabe se ainda há um robô rodando, e não mexe na execução se ela
+  terminar enquanto a pergunta está na tela.
 - **Datas e horas:** guardadas em UTC.
 - **Estrutura do banco:** criada pelo `create_all` do SQLAlchemy ao abrir o
   banco, que só cria as tabelas que faltam. Sem migrations.
