@@ -1,5 +1,6 @@
 """A linha de comando do robô: python -m app <comando>
 
+- api: sobe a API e o agendador, como o uvicorn; o Swagger fica em /docs.
 - executar: uma execução de verdade, que agenda os pendentes da fila.
 - fila: os pacientes pendentes; com --todos, também os que já saíram.
 - resetar: devolve os pacientes à fila, para testar de novo. Pede confirmação.
@@ -15,6 +16,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+import uvicorn
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
@@ -30,6 +32,7 @@ from app.execucao import (
 from app.fila import ClienteFila, ItemFila
 from app.logs import caminho_do_log, configurar_logs
 from app.plataforma import abrir_fila, rodar_na_plataforma
+from app.servidor import criar_app
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.comando is None:
         argumentos.print_help()
         return 2
+    if args.comando == "api":  # o servidor lê a configuração e configura os logs sozinho
+        return subir_api(args.host, args.porta)
 
     configurar_logs()
     config = Configuracao()
@@ -70,6 +75,12 @@ def _argumentos() -> argparse.ArgumentParser:
         description="O robô de agendamento da Clínica Hexa Saúde, e o que ajuda a testá-lo.",
     )
     comandos = parser.add_subparsers(dest="comando", title="comandos")
+
+    comando = comandos.add_parser(
+        "api", help="sobe a API e o agendador, até o Ctrl+C; o Swagger fica em /docs"
+    )
+    comando.add_argument("--host", default="127.0.0.1", help="o endereço (padrão: 127.0.0.1)")
+    comando.add_argument("--porta", type=int, default=8000, help="a porta (padrão: 8000)")
 
     comando = comandos.add_parser("executar", help="uma execução de verdade: agenda os pendentes")
     comando.add_argument(
@@ -105,6 +116,12 @@ def _argumentos() -> argparse.ArgumentParser:
 
 
 # ---------- os comandos ----------
+
+
+def subir_api(host: str, porta: int) -> int:
+    """O mesmo que uv run uvicorn app.servidor:criar_app --factory."""
+    uvicorn.run(criar_app, factory=True, host=host, port=porta)
+    return 0
 
 
 def executar(config: Configuracao, janela: bool = False) -> int:

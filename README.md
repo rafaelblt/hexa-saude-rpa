@@ -73,6 +73,7 @@ dele.
 
 | Comando | O que faz |
 | --- | --- |
+| `api [--porta N] [--host H]` | Sobe a API e o agendador, o mesmo que o `uvicorn` de "Como rodar", até o Ctrl+C. O Swagger fica em `/docs`. |
 | `executar [--janela]` | Uma execução de verdade: agenda os pendentes e os tira da fila. Com `--janela`, o Chrome abre com janela, para acompanhar o robô. |
 | `fila [--todos]` | Os pacientes pendentes na fila; com `--todos`, também os que já saíram. |
 | `resetar [--manter-agendamentos]` | Devolve os pacientes à fila, para testar de novo. A plataforma apaga junto as consultas agendadas do protocolo; com `--manter-agendamentos`, elas ficam, e a próxima execução marca os pacientes como `IGNORADO`. Pede confirmação (`-s` não pede). |

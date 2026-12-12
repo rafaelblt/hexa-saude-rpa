@@ -10,9 +10,10 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 A API sobe com `uv run uvicorn app.servidor:criar_app --factory`, dispara o
 robô e mostra as execuções e as métricas; o agendador sobe junto e roda o robô a
 cada 30 minutos. Ao subir, a API encerra a execução que ficou presa. A linha de
-comando, para o desenvolvimento, roda o robô (`uv run python -m app executar`),
-mostra a fila, a reseta, lista as execuções e destrava uma execução presa.
-Faltam o Docker, o PostgreSQL e o README final.
+comando, para o desenvolvimento, sobe a API (`uv run python -m app api`), roda
+o robô (`uv run python -m app executar`), mostra a fila, a reseta, lista as
+execuções e destrava uma execução presa. Faltam o Docker, o PostgreSQL e o
+README final.
 
 ## Onde está cada coisa
 
@@ -35,7 +36,7 @@ Faltam o Docker, o PostgreSQL e o README final.
   `AGENDADA`.
 - `app/servidor.py`: monta a API e o agendador com as peças de verdade; o uvicorn a sobe por
   aqui.
-- `app/comandos.py`: a linha de comando, `python -m app <comando>`: executar,
+- `app/comandos.py`: a linha de comando, `python -m app <comando>`: api, executar,
   fila, resetar, execucoes e destravar.
 - `app/logs.py`: os logs como eventos, legíveis no console e em JSON no arquivo
   de cada execução.

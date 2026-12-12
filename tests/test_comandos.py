@@ -12,6 +12,7 @@ from app.comandos import (
     resetar,
 )
 from app.execucao import execucao_em_andamento, iniciar_execucao, rodar_execucao
+from app.servidor import criar_app
 from tests.exemplos import FilaFalsa, RoboFalso, item_exemplo
 
 
@@ -200,8 +201,19 @@ def test_destravar_sem_confirmacao_mantem_a_execucao(monkeypatch, tmp_path):
 def test_sem_comando_mostra_a_ajuda(capsys):
     assert main([]) == 2
     saida = capsys.readouterr().out
-    for comando in ("executar", "fila", "resetar", "execucoes", "destravar"):
+    for comando in ("api", "executar", "fila", "resetar", "execucoes", "destravar"):
         assert comando in saida
+
+
+def test_api_sobe_o_servidor_como_o_uvicorn(monkeypatch):
+    chamadas = []
+    monkeypatch.setattr(
+        "app.comandos.uvicorn.run", lambda app, **opcoes: chamadas.append((app, opcoes))
+    )
+
+    assert main(["api", "--porta", "9000"]) == 0
+
+    assert chamadas == [(criar_app, {"factory": True, "host": "127.0.0.1", "port": 9000})]
 
 
 def test_main_le_a_configuracao_e_abre_o_banco_dela(monkeypatch, capsys, tmp_path):
