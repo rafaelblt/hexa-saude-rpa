@@ -145,7 +145,9 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   próximas. Pela linha de comando, o `python -m app destravar` a encerra com
   `FALHA`, contando os pacientes já registrados. Ele pergunta antes, porque só
   quem opera sabe se ainda há um robô rodando, e não mexe na execução se ela
-  terminar enquanto a pergunta está na tela.
+  terminar enquanto a pergunta está na tela. A execução encerrada assim fica sem
+  `DuracaoSegundos`: não se sabe quando o processo parou, e o tempo até o
+  encerramento, que pode ser de dias, distorceria a duração média.
 - **Datas e horas:** guardadas em UTC.
 - **Estrutura do banco:** criada pelo `create_all` do SQLAlchemy ao abrir o
   banco, que só cria as tabelas que faltam. Sem migrations.

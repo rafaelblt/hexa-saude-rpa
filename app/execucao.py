@@ -128,15 +128,16 @@ def encerrar_execucao_presa(
     processo parou sem registrar o fim (kill, queda de energia). Sem isso, a regra
     de uma execução por vez recusaria todas as próximas.
 
-    Os pacientes já registrados entram nos totais. Só para quando nenhum robô
-    está rodando: quem decide é quem chama. Se a execução terminou nesse meio-tempo,
-    não mexe nela e devolve None, para não trocar o status verdadeiro por FALHA.
+    Os pacientes já registrados entram nos totais. A DuracaoSegundos fica vazia,
+    porque não se sabe quando o processo parou. Só para quando nenhum robô está
+    rodando: quem decide é quem chama. Se a execução terminou nesse meio-tempo, não
+    mexe nela e devolve None, para não trocar o status verdadeiro por FALHA.
     """
     ainda_presa = execucao_em_andamento(sessoes)
     if ainda_presa is None or ainda_presa.IDExecucao != id_execucao:
         return None
     with log_da_execucao(id_execucao, pasta_logs):
-        return _finalizar(sessoes, id_execucao, motivo)
+        return _finalizar(sessoes, id_execucao, motivo, duracao_conhecida=False)
 
 
 def processar_item(item: ItemFila, fila: Fila, robo: Robo, tentativas: int) -> ResultadoItem:
@@ -281,18 +282,27 @@ def _registrar_item(sessoes: sessionmaker[Session], id_execucao: int, r: Resulta
 
 
 def _finalizar(
-    sessoes: sessionmaker[Session], id_execucao: int, mensagem_erro: str | None = None
+    sessoes: sessionmaker[Session],
+    id_execucao: int,
+    mensagem_erro: str | None = None,
+    duracao_conhecida: bool = True,
 ) -> Execucao:
     """Fecha a execução com a duração, os totais e o status, contados nos itens gravados.
 
-    Com mensagem de erro, a execução não chegou ao fim, e o status é FALHA.
+    Com mensagem de erro, a execução não chegou ao fim, e o status é FALHA. Sem
+    duracao_conhecida, a DuracaoSegundos fica vazia: o processo parou em algum
+    momento que ninguém registrou, e o tempo até agora não é a duração dela.
     """
     with sessoes.begin() as sessao:
         # Os itens vêm junto, para a execução poder ser lida depois que a sessão fecha.
         execucao = sessao.get(Execucao, id_execucao, options=[selectinload(Execucao.Itens)])
         status_dos_itens = [item.Status for item in execucao.Itens]
         execucao.FinalizadoEm = _agora()
-        execucao.DuracaoSegundos = (execucao.FinalizadoEm - execucao.IniciadoEm).total_seconds()
+        execucao.DuracaoSegundos = (
+            (execucao.FinalizadoEm - execucao.IniciadoEm).total_seconds()
+            if duracao_conhecida
+            else None
+        )
         execucao.TotalItens = len(status_dos_itens)
         execucao.TotalSucesso = status_dos_itens.count(StatusItem.SUCESSO)
         execucao.TotalFalha = status_dos_itens.count(StatusItem.FALHA)
@@ -304,9 +314,11 @@ def _finalizar(
 
     log.log(
         logging.ERROR if mensagem_erro else logging.INFO,
-        "%s em %.1f s; %d paciente(s), %d sucesso(s), %d falha(s)%s",
+        "%s em %s; %d paciente(s), %d sucesso(s), %d falha(s)%s",
         execucao.Status,
-        execucao.DuracaoSegundos,
+        "duração desconhecida"
+        if execucao.DuracaoSegundos is None
+        else f"{execucao.DuracaoSegundos:.1f} s",
         execucao.TotalItens,
         execucao.TotalSucesso,
         execucao.TotalFalha,

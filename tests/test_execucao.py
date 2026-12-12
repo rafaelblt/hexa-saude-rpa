@@ -335,6 +335,9 @@ def test_execucao_presa_e_encerrada_com_falha_e_libera_a_proxima(tmp_path):
         1,
     )
     assert execucao.MensagemErro == "encerrada à mão"
+    # Não se sabe quando o processo parou: sem duração, fora da duração média.
+    assert execucao.FinalizadoEm is not None
+    assert execucao.DuracaoSegundos is None
     assert execucao_em_andamento(sessoes) is None
     assert iniciar_execucao(sessoes, OrigemExecucao.MANUAL) == presa + 1
     # O fim forçado fica no log da própria execução.
