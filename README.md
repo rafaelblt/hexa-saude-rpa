@@ -16,7 +16,7 @@ registrados no banco, SQLite ou PostgreSQL.
 | D1: Docker com o navegador | `Dockerfile` e `compose.yaml`, com o Chromium headless no container |
 | D2: PostgreSQL no Docker | `compose.yaml`, com o PostgreSQL 19 |
 | D3: evidências e retentativa | um print da tela por paciente que falha; `TENTATIVAS` por paciente |
-| D4: testes automatizados | `tests/`, sem navegador nem rede, repetidos pelo CI a cada push |
+| D4: testes automatizados | `tests/`: com dublês, sem navegador nem rede, e o robô no Chrome contra uma réplica local da plataforma; o CI repete a cada push |
 
 ## Como rodar
 
@@ -368,22 +368,42 @@ protocolo, então os prints ficam fora do Git.
 
 ## Testes e checagens
 
-Os testes não abrem o navegador nem chamam a rede: a fila e o robô são
-trocados por versões falsas, e a plataforma real nunca é chamada. Eles cobrem
-o caminho de cada paciente (sucesso, `IGNORADO`, falhas passageiras e
-definitivas, novas tentativas), o cliente da fila com cada tipo de resposta da
-API, o que a tela deve mostrar na tabela e no popup, o banco e a trava de uma
-execução por vez, a API, o agendador, a subida do servidor, os logs e a linha
-de comando.
+Há dois tipos de teste, e nenhum chama a plataforma real.
+
+- **Com dublês, sem navegador nem rede.** A fila e o robô são trocados por
+  versões falsas. Cobrem o caminho de cada paciente (sucesso, `IGNORADO`, falhas
+  passageiras e definitivas, novas tentativas), o cliente da fila com cada tipo
+  de resposta da API, o banco e a trava de uma execução por vez, a API, o
+  agendador, a subida do servidor, os logs e a linha de comando.
+- **O robô no Chrome, contra uma réplica local da plataforma**
+  (`tests/test_robo_na_replica.py`, com a marca `navegador`). A réplica, em
+  `tests/replica/`, é um servidor em memória com só o que o robô usa: a página
+  inicial com o modal do protocolo, a tela de agendamento e as duas rotas da
+  fila que a execução chama. Os testes provam os seletores, as esperas, os
+  combos, o popup, a recarga da página e a leitura da tabela, e rodam a
+  execução inteira, da fila ao banco. E provocam as falhas que a plataforma real
+  não deixa provocar: protocolo recusado, hora fora do expediente, médico ou
+  tipo fora da lista, médico ocupado no horário, popup diferente da fila, sessão
+  que cai, tela lenta, site fora do ar, tela que responde 503 e servidor que
+  grava a consulta e responde com erro.
+
+A réplica segue o que a plataforma mostra (ids, mensagens e regras), mas prova
+o robô contra o que se sabe da página: se a plataforma mudar, só uma execução
+de verdade percebe.
 
 ```sh
-uv run ruff check .          # estilo e erros comuns
-uv run ruff format --check . # formatação
-uv run lint-imports          # regras de arquitetura
-uv run pytest                # testes
+uv run ruff check .              # estilo e erros comuns
+uv run ruff format --check .     # formatação
+uv run lint-imports              # regras de arquitetura
+uv run pytest                    # todos os testes; os do navegador levam cerca de 45 s
+uv run pytest -m "not navegador" # só os com dublês, em segundos
 ```
 
-O CI, no GitHub Actions, roda as mesmas checagens a cada push.
+Os testes do navegador usam o Chrome instalado. Para ver o robô na réplica,
+com a janela aberta: `HEADLESS=false uv run pytest -m navegador`.
+
+O CI, no GitHub Actions, roda as mesmas checagens a cada push, com os testes do
+navegador num passo à parte, no Chrome do runner.
 
 ## Premissas
 

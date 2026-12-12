@@ -41,7 +41,9 @@ as decisões técnicas e as premissas.
   fila, resetar, execucoes e destravar.
 - `app/logs.py`: os logs como eventos, legíveis no console e em JSON no arquivo
   de cada execução.
-- `tests/`: testes sem navegador nem rede.
+- `tests/`: os testes. Quase todos usam dublês, sem navegador nem rede. Os de
+  `tests/test_robo_na_replica.py` (marca `navegador`) abrem o Chrome contra a
+  réplica local da plataforma, em `tests/replica/`.
 - `Dockerfile` e `compose.yaml`: a API com o Chromium e o PostgreSQL. O
   `.dockerignore` deixa na imagem só o código e as dependências, nunca o `.env`.
 - `.github/workflows/ci.yml`: o CI, que roda as mesmas checagens a cada push.
@@ -54,7 +56,7 @@ Rode antes de cada commit; o CI repete as mesmas.
 uv run ruff check .          # estilo e erros comuns
 uv run ruff format --check . # formatação (sem --check, formata)
 uv run lint-imports          # regras de arquitetura, no pyproject.toml
-uv run pytest                # testes
+uv run pytest                # testes; com -m "not navegador", só os sem navegador
 ```
 
 As regras de imports:
@@ -86,6 +88,11 @@ As regras de imports:
   campos em PascalCase. O `IDExecucao` e a `Ordem` entram sozinhos, pelo
   contexto; não os repita na mensagem. Nenhuma linha leva a URL da fila, que
   contém o protocolo.
+- A réplica (`tests/replica/`) tem só o que o robô usa da plataforma, com os
+  mesmos ids, mensagens e regras. Se o robô mudar porque a tela mudou, mude a
+  réplica junto e confira na plataforma real à mão: a réplica não percebe a
+  plataforma mudando. Cada falha nova que a réplica simula é um atributo da
+  `Replica`, ligado pelo teste.
 - Esperas sempre explícitas: o `find_element` do BotCity com `waiting_time`, ou
   o `WebDriverWait` do Selenium pelo `bot.driver`. Nunca `bot.wait` nem `sleep`.
 - Protocolo, URLs e banco só por variáveis de ambiente (`.env`, fora do Git).
