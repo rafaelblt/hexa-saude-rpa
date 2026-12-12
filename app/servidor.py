@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agendador import criar_agendador
+from app.agendador import criar_agendador, proxima_execucao
 from app.api import criar_api
 from app.banco import abrir_banco
 from app.config import Configuracao
@@ -39,7 +39,7 @@ def criar_app() -> FastAPI:
         # Espera a execução agendada que estiver rodando, para ela registrar o fim.
         agendador.shutdown(wait=True)
 
-    return criar_api(sessoes, rodar, ciclo_de_vida)
+    return criar_api(sessoes, rodar, lambda: proxima_execucao(agendador), ciclo_de_vida)
 
 
 def encerrar_execucao_interrompida(sessoes: sessionmaker[Session], pasta_logs: Path) -> None:

@@ -43,16 +43,18 @@ class FilaFalsa:
 
 
 class RoboFalso:
-    """Agenda todos, menos os de `recusar`, que a plataforma recusa."""
+    """Agenda todos, menos os de `recusar`, que a plataforma recusa. Os de
+    `ja_agendados` já estão na tabela da tela."""
 
-    def __init__(self, recusar=()):
+    def __init__(self, recusar=(), ja_agendados=()):
         self.recusar = set(recusar)
+        self.ja_agendados = set(ja_agendados)
 
     def abrir_tela_de_agendamento(self):
         pass
 
     def ja_agendado(self, item):
-        return False
+        return item.ordem in self.ja_agendados
 
     def agendar(self, item):
         if item.ordem in self.recusar:

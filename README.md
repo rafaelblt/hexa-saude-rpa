@@ -45,6 +45,7 @@ da API da plataforma.
 | `POST /execucoes` | Dispara uma execução, com Origem `MANUAL`, e responde na hora com 202 e o `IDExecucao`; o robô roda em seguida, numa thread. 409 se já houver uma execução em andamento. |
 | `GET /execucoes` | O histórico, da execução mais nova para a mais antiga, sem os pacientes. `?Limite=N` devolve só as N últimas (padrão: 50). |
 | `GET /execucoes/{IDExecucao}` | Uma execução, com os pacientes processados, na ordem da fila. 404 se ela não existe. |
+| `GET /metricas` | O total de execuções, os pacientes com sucesso, falha e ignorados, a taxa de sucesso, a duração média, a última execução e a próxima execução agendada. |
 
 Para disparar uma execução e acompanhá-la:
 
@@ -52,6 +53,7 @@ Para disparar uma execução e acompanhá-la:
 curl -X POST http://127.0.0.1:8000/execucoes
 # {"IDExecucao":4,"Status":"EM_ANDAMENTO"}
 curl http://127.0.0.1:8000/execucoes/4
+curl http://127.0.0.1:8000/metricas
 ```
 
 ## Execução agendada
@@ -137,6 +139,13 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   ignorada, com o evento `ExecucaoAgendadaIgnorada` no log. A recusada não vira
   registro em `Execucao`: o enunciado não tem um status para ela, e registrá-la
   como `FALHA` distorceria as métricas.
+- **Taxa de sucesso:** é o percentual de sucesso entre os pacientes que o robô
+  tentou agendar, `sucesso / (sucesso + falha) × 100`, somando todas as
+  execuções. Os `IGNORADO` ficam fora da conta, porque já estavam agendados e
+  não são acerto nem erro do robô; o `/metricas` os mostra à parte. Sem nenhum
+  paciente tentado, a taxa vem vazia (`null`), e não 0.
+- **Duração média:** é a média das execuções com duração conhecida. As que
+  ainda estão em andamento e as interrompidas ficam fora.
 - **Primeira execução agendada:** vem um intervalo depois de a API subir, e não
   na hora. Assim, subir a API não dispara o robô sozinho; para rodar na hora,
   há o `POST /execucoes`.

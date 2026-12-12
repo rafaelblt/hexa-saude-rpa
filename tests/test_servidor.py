@@ -19,6 +19,8 @@ def ambiente(monkeypatch, tmp_path):
 def test_a_api_le_a_configuracao_e_abre_o_banco_dela(ambiente):
     with TestClient(criar_app()) as cliente:
         assert cliente.get("/execucoes").json() == []
+        # O agendador subiu junto: a próxima execução agendada está marcada.
+        assert cliente.get("/metricas").json()["ProximaExecucao"] is not None
 
     assert (ambiente / "teste.db").exists()
 

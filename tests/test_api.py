@@ -1,4 +1,5 @@
 from contextlib import nullcontext
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -42,9 +43,11 @@ def cliente(sessoes, rodar):
     return TestClient(criar_api(sessoes, rodar))
 
 
-def execucao_terminada(sessoes, itens=(), recusar=(), origem=OrigemExecucao.MANUAL) -> int:
+def execucao_terminada(
+    sessoes, itens=(), recusar=(), ja_agendados=(), origem=OrigemExecucao.MANUAL
+) -> int:
     id_execucao = iniciar_execucao(sessoes, origem)
-    robo = RoboFalso(recusar)
+    robo = RoboFalso(recusar, ja_agendados)
     rodar_execucao(sessoes, id_execucao, FilaFalsa(itens), lambda: nullcontext(robo))
     return id_execucao
 
@@ -186,3 +189,60 @@ def test_rota_inexistente_tambem_responde_com_mensagem(cliente):
 def test_swagger_exposto_pela_propria_api(cliente):
     assert cliente.get("/docs").status_code == 200
     assert "/execucoes/{IDExecucao}" in cliente.get("/openapi.json").json()["paths"]
+
+
+# ---------- GET /metricas ----------
+
+
+def com_duracao(sessoes, id_execucao, segundos):
+    """Fixa a duração, que num teste seria quase zero."""
+    with sessoes.begin() as sessao:
+        sessao.get(Execucao, id_execucao).DuracaoSegundos = segundos
+
+
+def test_metricas_sem_nenhuma_execucao(sessoes, rodar):
+    proxima = datetime(2026, 12, 12, 15, 30, tzinfo=UTC)
+    cliente = TestClient(criar_api(sessoes, rodar, lambda: proxima))
+
+    assert cliente.get("/metricas").json() == {
+        "TotalExecucoes": 0,
+        "TotalItensSucesso": 0,
+        "TotalItensFalha": 0,
+        "TotalItensIgnorados": 0,
+        "TaxaSucesso": None,
+        "DuracaoMediaSegundos": None,
+        "UltimaExecucao": None,
+        "ProximaExecucao": "2026-12-12T15:30:00Z",
+    }
+
+
+def test_metricas_somam_os_pacientes_de_todas_as_execucoes(cliente, sessoes):
+    itens = [item_exemplo(ordem) for ordem in (1, 2, 3, 4)]
+    # 2 sucessos, 1 falha e 1 que já estava agendado.
+    primeira = execucao_terminada(sessoes, itens, recusar={3}, ja_agendados={4})
+    # Mais 1 sucesso.
+    segunda = execucao_terminada(sessoes, [item_exemplo(5)], origem=OrigemExecucao.AGENDADA)
+    com_duracao(sessoes, primeira, 30.0)
+    com_duracao(sessoes, segunda, 10.0)
+    # Uma em andamento, sem duração: fica fora da média.
+    terceira = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+
+    metricas = cliente.get("/metricas").json()
+
+    assert metricas["TotalExecucoes"] == 3
+    assert (
+        metricas["TotalItensSucesso"],
+        metricas["TotalItensFalha"],
+        metricas["TotalItensIgnorados"],
+    ) == (3, 1, 1)
+    # 3 sucessos entre os 4 pacientes que o robô tentou; o ignorado fica fora.
+    assert metricas["TaxaSucesso"] == 75.0
+    assert metricas["DuracaoMediaSegundos"] == 20.0
+    assert (metricas["UltimaExecucao"]["IDExecucao"], metricas["UltimaExecucao"]["Status"]) == (
+        terceira,
+        "EM_ANDAMENTO",
+    )
+
+
+def test_metricas_sem_agendador_nao_tem_proxima_execucao(cliente):
+    assert cliente.get("/metricas").json()["ProximaExecucao"] is None

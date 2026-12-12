@@ -12,12 +12,12 @@ from datetime import datetime
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.banco import Execucao, OrigemExecucao, StatusExecucao, StatusItem
+from app.banco import Execucao, ExecucaoItem, OrigemExecucao, StatusExecucao, StatusItem
 from app.execucao import ExecucaoEmAndamento, iniciar_execucao
 
 # ---------- os contratos ----------
@@ -69,6 +69,29 @@ class ExecucaoDisparada(Contrato):
     Status: StatusExecucao
 
 
+class Metricas(Contrato):
+    """O resumo de todas as execuções registradas."""
+
+    TotalExecucoes: int
+    TotalItensSucesso: int
+    TotalItensFalha: int
+    TotalItensIgnorados: int = Field(
+        description="Pacientes que já estavam agendados na tela e só saíram da fila"
+    )
+    TaxaSucesso: float | None = Field(
+        description="Percentual de sucesso entre os pacientes que o robô tentou agendar: "
+        "sucesso / (sucesso + falha) × 100. Os ignorados ficam fora. "
+        "Vazia se nenhum paciente foi tentado."
+    )
+    DuracaoMediaSegundos: float | None = Field(
+        description="Média das execuções terminadas, com duração conhecida"
+    )
+    UltimaExecucao: ExecucaoResumo | None
+    ProximaExecucao: datetime | None = Field(
+        description="Quando o agendador roda o robô de novo, em UTC"
+    )
+
+
 class Erro(Contrato):
     Mensagem: str
 
@@ -79,11 +102,13 @@ class Erro(Contrato):
 def criar_api(
     sessoes: sessionmaker[Session],
     rodar: Callable[[int], object],
+    proxima_execucao: Callable[[], datetime | None] | None = None,
     ciclo_de_vida: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
 ) -> FastAPI:
     """A API, ligada ao banco das execuções e a `rodar`, que recebe o IDExecucao de
-    uma execução já registrada e roda o robô nela até o fim. O `ciclo_de_vida`, se
-    houver, roda ao subir e ao parar a API."""
+    uma execução já registrada e roda o robô nela até o fim. A `proxima_execucao`
+    diz quando o agendador roda de novo; o `ciclo_de_vida`, se houver, roda ao subir
+    e ao parar a API."""
     api = FastAPI(
         title="Hexa Saúde RPA",
         description="Dispara o robô de agendamento e mostra as execuções e as métricas.",
@@ -135,4 +160,34 @@ def criar_api(
                 raise HTTPException(404, f"Execução {IDExecucao} não encontrada")
             return ExecucaoDetalhe.model_validate(execucao)
 
+    @api.get("/metricas", summary="O resumo das execuções e a próxima execução agendada")
+    def mostrar_metricas() -> Metricas:
+        with sessoes() as sessao:
+            return calcular_metricas(sessao, proxima_execucao() if proxima_execucao else None)
+
     return api
+
+
+def calcular_metricas(sessao: Session, proxima_execucao: datetime | None) -> Metricas:
+    """As métricas, contadas no banco: as execuções e os pacientes de todas elas."""
+    total_execucoes = sessao.scalar(select(func.count()).select_from(Execucao))
+    itens_por_status = dict(
+        sessao.execute(
+            select(ExecucaoItem.Status, func.count()).group_by(ExecucaoItem.Status)
+        ).all()
+    )
+    sucesso = itens_por_status.get(StatusItem.SUCESSO, 0)
+    falha = itens_por_status.get(StatusItem.FALHA, 0)
+    # O AVG do banco ignora as durações vazias: em andamento ou interrompidas.
+    duracao_media = sessao.scalar(select(func.avg(Execucao.DuracaoSegundos)))
+    ultima = sessao.scalars(select(Execucao).order_by(Execucao.IDExecucao.desc()).limit(1)).first()
+    return Metricas(
+        TotalExecucoes=total_execucoes,
+        TotalItensSucesso=sucesso,
+        TotalItensFalha=falha,
+        TotalItensIgnorados=itens_por_status.get(StatusItem.IGNORADO, 0),
+        TaxaSucesso=round(100 * sucesso / (sucesso + falha), 1) if sucesso + falha else None,
+        DuracaoMediaSegundos=None if duracao_media is None else round(duracao_media, 1),
+        UltimaExecucao=None if ultima is None else ExecucaoResumo.model_validate(ultima),
+        ProximaExecucao=proxima_execucao,
+    )
