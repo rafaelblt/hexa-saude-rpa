@@ -32,8 +32,9 @@ class ErroNaTela(FalhaDefinitiva):
 
 
 class TelaNaoRespondeu(FalhaPassageira):
-    """Um elemento não apareceu a tempo, a página não carregou, ou a tela mudou no
-    meio de uma ação."""
+    """Um elemento não apareceu a tempo, a página não carregou, a tela mudou no meio
+    de uma ação, ou a página que voltou do "Confirmar" não mostrou nem a recusa nem
+    a consulta."""
 
 
 # A tela mudou entre achar um elemento e usá-lo: outro elemento o cobriu na hora do
@@ -134,7 +135,10 @@ class RoboAgendamento:
         if erro:
             raise ErroNaTela(f"a plataforma recusou o agendamento: {erro}")
         if not self.ja_agendado(item):
-            raise ErroNaTela("a consulta não apareceu na tabela depois de confirmar")
+            # Sem recusa na tela, nada diz que tentar de novo daria no mesmo: a página
+            # pode ser um erro do servidor ou da rede, com a consulta gravada ou não.
+            # A nova tentativa confere a tabela antes de agendar, então não duplica.
+            raise TelaNaoRespondeu("a consulta não apareceu na tabela depois de confirmar")
 
     def capturar_tela(self, nome: str) -> str | None:
         """Salva um print da tela e devolve o caminho. Nunca lança erro: o print é

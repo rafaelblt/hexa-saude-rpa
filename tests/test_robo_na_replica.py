@@ -197,17 +197,18 @@ def test_capturar_tela_salva_um_png(robo):
 # ---------- a execução inteira: a fila pela API, o robô no Chrome e o banco ----------
 
 
-def rodar(replica: Replica, tmp_path: Path, sessoes=None, tentativas=2) -> Execucao:
-    """Uma execução como a da API, com a réplica no lugar da plataforma."""
+def rodar(replica: Replica, tmp_path: Path) -> Execucao:
+    """Uma execução como a da API, com a réplica no lugar da plataforma e duas
+    tentativas por paciente, o bastante para as falhas passageiras."""
     config = Configuracao(
         url_plataforma=replica.url,
         protocolo=PROTOCOLO,
         espera_segundos=ESPERA,
-        tentativas=tentativas,
+        tentativas=2,
         pasta_evidencias=tmp_path / "evidencias",
         pasta_logs=tmp_path / "logs",
     )
-    sessoes = sessoes or abrir_banco("sqlite://")
+    sessoes = abrir_banco("sqlite://")
     return rodar_na_plataforma(config, sessoes, iniciar_execucao(sessoes, OrigemExecucao.MANUAL))
 
 
@@ -273,18 +274,14 @@ def test_recusa_vira_falha_com_o_print_e_o_paciente_fica_na_fila(replica, tmp_pa
     assert [pendente.ordem for pendente in replica.pendentes()] == [2]
 
 
-def test_servidor_que_grava_e_responde_erro_nunca_agenda_duas_vezes(replica, tmp_path):
+def test_servidor_que_grava_e_responde_erro_resolve_na_nova_tentativa(replica, tmp_path):
     replica.fila = [item(1)]
     replica.erro_depois_de_gravar = 1  # grava a consulta e devolve uma página 502
-    sessoes = abrir_banco("sqlite://")
 
-    primeira = rodar(replica, tmp_path, sessoes)
-    segunda = rodar(replica, tmp_path, sessoes)
+    execucao = rodar(replica, tmp_path)
 
-    # Hoje, a consulta que não aparece na tabela depois de confirmar é falha
-    # definitiva: o paciente fica na fila, e a execução seguinte o acha na tabela.
-    assert status_dos_itens(primeira) == {1: (StatusItem.FALHA, 1)}
-    assert primeira.Itens[0].MensagemErro == "a consulta não apareceu na tabela depois de confirmar"
-    assert status_dos_itens(segunda) == {1: (StatusItem.IGNORADO, 1)}
+    # A primeira tentativa não acha a consulta na página de erro; a segunda a acha
+    # na tabela e só tira o paciente da fila, sem agendar de novo.
+    assert status_dos_itens(execucao) == {1: (StatusItem.SUCESSO, 2)}
     assert len(replica.consultas) == 1
     assert replica.pendentes() == []

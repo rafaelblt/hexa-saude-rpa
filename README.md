@@ -190,10 +190,12 @@ O robô separa as falhas em dois tipos, e é isso que decide uma nova tentativa:
 
 - **Passageira:** lentidão (um elemento que não aparece em `ESPERA_SEGUNDOS`),
   rede, a API da fila fora do ar (5xx), ou a tela mudando no meio de uma ação:
-  outro elemento cobriu o clique, ou a página desenhou o elemento de novo. O
-  paciente ganha uma nova tentativa, até `TENTATIVAS` vezes, recomeçando da
-  tela. Cada tentativa confere a tabela antes de agendar, então nunca agenda
-  duas vezes.
+  outro elemento cobriu o clique, ou a página desenhou o elemento de novo.
+  Também a página que volta do "Confirmar" sem recusa e sem a consulta na
+  tabela, como um erro do servidor: a consulta pode ter sido gravada, e a nova
+  tentativa a acha na tabela. O paciente ganha uma nova tentativa, até
+  `TENTATIVAS` vezes, recomeçando da tela. Cada tentativa confere a tabela antes
+  de agendar, então nunca agenda duas vezes.
 - **Definitiva:** a plataforma recusou (uma validação embaixo de um campo, o
   alerta de erro depois de confirmar, um médico ou tipo que não está na lista),
   o popup divergiu da fila, ou a API da fila recusou o pedido (404 ou 422).
