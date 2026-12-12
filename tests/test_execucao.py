@@ -1,14 +1,24 @@
 import json
 import logging
 from contextlib import contextmanager, nullcontext
+from datetime import UTC, datetime
 
 import pytest
 
-from app.banco import Execucao, OrigemExecucao, StatusExecucao, StatusItem, abrir_banco
+from app.banco import (
+    Execucao,
+    ExecucaoItem,
+    OrigemExecucao,
+    StatusExecucao,
+    StatusItem,
+    abrir_banco,
+)
 from app.erros import FalhaDefinitiva, FalhaPassageira
 from app.execucao import (
     ExecucaoEmAndamento,
     ResultadoItem,
+    encerrar_execucao_presa,
+    execucao_em_andamento,
     iniciar_execucao,
     rodar_execucao,
     status_da_execucao,
@@ -298,6 +308,50 @@ def test_uma_execucao_por_vez():
 
     rodar_execucao(sessoes, primeira, FilaFalsa([], []), lambda: nullcontext(RoboFalso([])))
     assert iniciar_execucao(sessoes, OrigemExecucao.MANUAL) == primeira + 1
+
+
+def test_execucao_presa_e_encerrada_com_falha_e_libera_a_proxima(tmp_path):
+    # O processo morreu (kill -9) depois do primeiro paciente: ficou EM_ANDAMENTO.
+    sessoes = abrir_banco("sqlite://")
+    presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
+    with sessoes.begin() as sessao:
+        sessao.add(
+            ExecucaoItem(
+                IDExecucao=presa,
+                Ordem=1,
+                Paciente="Paciente 1",
+                Status=StatusItem.SUCESSO,
+                Tentativas=1,
+                ProcessadoEm=datetime.now(UTC),
+            )
+        )
+    assert execucao_em_andamento(sessoes).IDExecucao == presa
+
+    execucao = encerrar_execucao_presa(sessoes, presa, "encerrada à mão", tmp_path)
+
+    assert (execucao.Status, execucao.TotalItens, execucao.TotalSucesso) == (
+        StatusExecucao.FALHA,
+        1,
+        1,
+    )
+    assert execucao.MensagemErro == "encerrada à mão"
+    assert execucao_em_andamento(sessoes) is None
+    assert iniciar_execucao(sessoes, OrigemExecucao.MANUAL) == presa + 1
+    # O fim forçado fica no log da própria execução.
+    [linha] = caminho_do_log(tmp_path, presa).read_text(encoding="utf-8").splitlines()
+    assert json.loads(linha)["Evento"] == "ExecucaoFinalizada"
+
+
+def test_execucao_que_terminou_nesse_meio_tempo_nao_e_encerrada():
+    # Quem ia destravar viu a execução EM_ANDAMENTO, mas o robô ainda rodava e
+    # terminou antes: o SUCESSO dele não pode virar FALHA.
+    sessoes = abrir_banco("sqlite://")
+    id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+    rodar_execucao(sessoes, id_execucao, FilaFalsa([], []), lambda: nullcontext())
+
+    assert encerrar_execucao_presa(sessoes, id_execucao, "encerrada à mão") is None
+    with sessoes() as sessao:
+        assert sessao.get(Execucao, id_execucao).Status == StatusExecucao.SUCESSO
 
 
 def test_o_log_da_execucao_conta_o_que_aconteceu_com_cada_paciente(tmp_path, caplog):

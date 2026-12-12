@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
@@ -111,6 +112,31 @@ def rodar_execucao(
             _finalizar(sessoes, id_execucao, "execução interrompida")
             raise
         return _finalizar(sessoes, id_execucao)
+
+
+def execucao_em_andamento(sessoes: sessionmaker[Session]) -> Execucao | None:
+    """A execução EM_ANDAMENTO, se houver. O banco garante que é no máximo uma."""
+    with sessoes() as sessao:
+        em_andamento = select(Execucao).where(Execucao.Status == StatusExecucao.EM_ANDAMENTO)
+        return sessao.scalars(em_andamento).one_or_none()
+
+
+def encerrar_execucao_presa(
+    sessoes: sessionmaker[Session], id_execucao: int, motivo: str, pasta_logs: Path | None = None
+) -> Execucao | None:
+    """Fecha com FALHA, e o motivo, uma execução que ficou EM_ANDAMENTO porque o
+    processo parou sem registrar o fim (kill, queda de energia). Sem isso, a regra
+    de uma execução por vez recusaria todas as próximas.
+
+    Os pacientes já registrados entram nos totais. Só para quando nenhum robô
+    está rodando: quem decide é quem chama. Se a execução terminou nesse meio-tempo,
+    não mexe nela e devolve None, para não trocar o status verdadeiro por FALHA.
+    """
+    ainda_presa = execucao_em_andamento(sessoes)
+    if ainda_presa is None or ainda_presa.IDExecucao != id_execucao:
+        return None
+    with log_da_execucao(id_execucao, pasta_logs):
+        return _finalizar(sessoes, id_execucao, motivo)
 
 
 def processar_item(item: ItemFila, fila: Fila, robo: Robo, tentativas: int) -> ResultadoItem:
