@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Réplica da plataforma: agendamento</title>
+  <style>
+    .modal, .combo-lista { display: none; }
+    .modal.aberto, .combo-lista.aberta { display: block; }
+    .erro { border-color: red; }
+    [data-erro-de], #erro-formulario { color: red; }
+  </style>
+</head>
+<body>
+  <h1>Agendar consulta (réplica)</h1>
+
+  <form id="form-agendamento" method="post" action="/agendamento" novalidate>
+    <div id="erro-formulario" role="alert"></div>
+
+    <label>Paciente <input id="paciente" name="Paciente" maxlength="120" autocomplete="off"></label>
+    <small data-erro-de="paciente"></small>
+
+    <label>Data <input id="data" name="Data" type="date"></label>
+    <small data-erro-de="data"></small>
+
+    <label>Hora <input id="hora" name="Hora" type="time" min="07:00" max="19:59" step="300"></label>
+    <small data-erro-de="hora"></small>
+
+    <label>Médico <input id="medico" autocomplete="off"></label>
+    <input id="medico-crm" name="CrmMedico" type="hidden">
+    <ul id="lista-medico" class="combo-lista" role="listbox"></ul>
+    <small data-erro-de="medico"></small>
+
+    <label>Tipo de consulta <input id="tipo-consulta" autocomplete="off"></label>
+    <input id="tipo-consulta-id" name="TipoConsultaId" type="hidden">
+    <ul id="lista-tipo-consulta" class="combo-lista" role="listbox"></ul>
+    <small data-erro-de="tipo-consulta"></small>
+
+    <button id="btn-agendar" type="button">Agendar</button>
+
+    <div id="modal-confirmacao" class="modal" role="dialog">
+      <h2>Confirmar agendamento?</h2>
+      <dl id="resumo-agendamento">
+        <dt>Paciente</dt><dd id="resumo-paciente"></dd>
+        <dt>Data</dt><dd id="resumo-data"></dd>
+        <dt>Hora</dt><dd id="resumo-hora"></dd>
+        <dt>Médico</dt><dd id="resumo-medico"></dd>
+        <dt>Tipo</dt><dd id="resumo-tipo"></dd>
+      </dl>
+      <button id="btn-cancelar" type="button">Cancelar</button>
+      <button id="btn-confirmar" type="submit">Confirmar</button>
+    </div>
+  </form>
+
+  <aside>
+    <h2>Consultas agendadas (<span id="total-agendamentos">0</span>)</h2>
+    <p id="sem-agendamentos">Nenhuma consulta agendada.</p>
+    <table id="tabela-agendamentos">
+      <thead><tr><th>#</th><th>Paciente</th><th>Quando</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </aside>
+
+  <div id="toast"></div>
+
+  <script id="estado" type="application/json">__ESTADO__</script>
+  <script>
+    const estado = JSON.parse(document.getElementById("estado").textContent);
+    const $ = (id) => document.getElementById(id);
+
+    document.getElementById("data").min = estado.Hoje;
+
+    // ---------- combos com filtro ----------
+
+    // Como na plataforma, o filtro roda a cada tecla, na hora. Com o atraso da
+    // réplica, ele só roda quando a digitação para e o atraso passa, e só desenha a
+    // lista se o campo ainda estiver com o foco.
+    function combo(idCampo, idOculto, idLista, opcoes) {
+      const campo = $(idCampo), oculto = $(idOculto), lista = $(idLista);
+      let filtrar;
+
+      function mostrar() {
+        clearTimeout(filtrar);
+        if (estado.Atraso) filtrar = setTimeout(desenhar, estado.Atraso);
+        else desenhar();
+      }
+
+      function desenhar() {
+        if (document.activeElement !== campo) return;
+        const filtro = campo.value.trim().toLowerCase();
+        const achadas = opcoes.filter((opcao) => opcao.busca.toLowerCase().includes(filtro));
+        lista.replaceChildren(...achadas.map(item));
+        if (achadas.length === 0) {
+          const vazio = document.createElement("li");
+          vazio.className = "vazio";
+          vazio.textContent = `Nenhum resultado para "${campo.value}"`;
+          lista.append(vazio);
+        }
+        lista.classList.add("aberta");
+      }
+
+      function item(opcao) {
+        const li = document.createElement("li");
+        li.setAttribute("role", "option");
+        li.dataset.valor = opcao.valor;
+        li.textContent = opcao.texto;
+        // mousedown, como na plataforma: acontece antes de o campo perder o foco.
+        li.addEventListener("mousedown", () => {
+          campo.value = opcao.rotulo;
+          oculto.value = opcao.valor;
+          lista.classList.remove("aberta");
+        });
+        return li;
+      }
+
+      campo.addEventListener("focus", mostrar);
+      campo.addEventListener("input", () => {
+        oculto.value = "";  // digitar de novo desfaz a escolha
+        mostrar();
+      });
+      campo.addEventListener("blur", () => lista.classList.remove("aberta"));
+    }
+
+    const medicos = Object.fromEntries(estado.Medicos.map((m) => [m.Crm, m.Nome]));
+    const tipos = Object.fromEntries(estado.TiposConsulta.map((t) => [t.Id, t.Descricao]));
+
+    combo("medico", "medico-crm", "lista-medico", estado.Medicos.map((m) => ({
+      valor: m.Crm,
+      texto: `${m.Nome} — CRM ${m.Crm}`,
+      rotulo: `${m.Nome} — CRM ${m.Crm}`,
+      busca: `${m.Crm} ${m.Nome}`,
+    })));
+    combo("tipo-consulta", "tipo-consulta-id", "lista-tipo-consulta", estado.TiposConsulta.map((t) => ({
+      valor: String(t.Id),
+      texto: t.Descricao,
+      rotulo: t.Descricao,
+      busca: t.Descricao,
+    })));
+
+    // ---------- validação e popup ----------
+
+    function validar() {
+      const erros = {};
+      const data = $("data").value, hora = $("hora").value;
+      if ($("paciente").value.trim().length < 3) erros["paciente"] = "Informe o nome do paciente.";
+      if (!data) erros["data"] = "Informe a data.";
+      else if (data < estado.Hoje) erros["data"] = "A data não pode estar no passado.";
+      if (!hora) erros["hora"] = "Informe a hora.";
+      else if (hora < "07:00" || hora > "19:59") erros["hora"] = "Atendimento das 07:00 às 19:59.";
+      if (!$("medico-crm").value) erros["medico"] = "Escolha um médico da lista.";
+      if (!$("tipo-consulta-id").value) erros["tipo-consulta"] = "Escolha um tipo da lista.";
+
+      for (const aviso of document.querySelectorAll("[data-erro-de]")) {
+        const campo = aviso.dataset.erroDe;
+        aviso.textContent = erros[campo] || "";
+        $(campo).classList.toggle("erro", campo in erros);
+      }
+      return Object.keys(erros).length === 0;
+    }
+
+    $("btn-agendar").addEventListener("click", () => {
+      if (!validar()) {
+        mostrarToast("Corrija os campos destacados.", true);
+        return;
+      }
+      const [ano, mes, dia] = $("data").value.split("-");
+      const crm = $("medico-crm").value;
+      $("resumo-paciente").textContent = $("paciente").value;
+      $("resumo-data").textContent = `${dia}/${mes}/${ano}`;
+      $("resumo-hora").textContent = $("hora").value;
+      $("resumo-medico").replaceChildren(medicos[crm], document.createElement("br"), `CRM ${crm}`);
+      $("resumo-tipo").textContent = tipos[$("tipo-consulta-id").value];
+      setTimeout(() => $("modal-confirmacao").classList.add("aberto"), estado.Atraso);
+    });
+
+    $("btn-cancelar").addEventListener("click", () => {
+      $("modal-confirmacao").classList.remove("aberto");
+    });
+
+    // "Agendar" só abre o popup; o formulário só sai pelo "Confirmar".
+    $("form-agendamento").addEventListener("submit", (envio) => {
+      if (!$("modal-confirmacao").classList.contains("aberto")) envio.preventDefault();
+    });
+
+    // ---------- resultado do último envio ----------
+
+    function mostrarToast(texto, erro) {
+      const toast = $("toast");
+      toast.textContent = texto;
+      toast.className = erro ? "mostrar erro" : "mostrar";
+      setTimeout(() => toast.classList.remove("mostrar"), 4500);
+    }
+
+    if (estado.Resultado && estado.Resultado.Sucesso) {
+      mostrarToast(`✓ ${estado.Resultado.Mensagem}`, false);
+    } else if (estado.Resultado) {
+      $("erro-formulario").textContent = estado.Resultado.Mensagem;
+      mostrarToast(estado.Resultado.Mensagem, true);
+    }
+
+    // ---------- tabela "Consultas agendadas", da mais nova para a mais antiga ----------
+
+    function celula(texto, detalhe) {
+      const td = document.createElement("td");
+      const small = document.createElement("small");
+      small.textContent = detalhe;
+      td.append(texto, document.createElement("br"), small);
+      return td;
+    }
+
+    const linhas = [...estado.Agendamentos].reverse().map((consulta) => {
+      const [ano, mes, dia] = consulta.Data.split("-");
+      const tr = document.createElement("tr");
+      tr.dataset.id = consulta.Id;
+      const id = document.createElement("td");
+      id.textContent = consulta.Id;
+      tr.append(
+        id,
+        celula(consulta.Paciente, consulta.TipoConsulta),
+        celula(`${dia}/${mes}/${ano} ${consulta.Hora}`, consulta.Medico),
+      );
+      return tr;
+    });
+    document.querySelector("#tabela-agendamentos tbody").replaceChildren(...linhas);
+    $("total-agendamentos").textContent = linhas.length;
+    $("sem-agendamentos").hidden = linhas.length > 0;
+  </script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Réplica da plataforma: início</title>
+  <style>
+    .modal { display: none; }
+    .modal.aberto { display: block; }
+  </style>
+</head>
+<body>
+  <h1>Clínica Hexa Saúde (réplica)</h1>
+  <button id="btn-agendar-consulta" type="button" data-abrir-protocolo>Agendar Consulta</button>
+
+  <div id="modal-protocolo" class="modal" role="dialog">
+    <form method="post" action="/acesso">
+      <label>Protocolo <input id="input-protocolo" name="Protocolo" autocomplete="off"></label>
+      <p id="erro-protocolo" role="alert"></p>
+      <button id="btn-validar-protocolo" type="submit">Acessar agendamento</button>
+    </form>
+  </div>
+
+  <script id="estado" type="application/json">__ESTADO__</script>
+  <script>
+    const estado = JSON.parse(document.getElementById("estado").textContent);
+    const modal = document.getElementById("modal-protocolo");
+
+    // Como na plataforma: o protocolo recusado volta com o modal aberto e a mensagem.
+    if (estado.Erro) {
+      document.getElementById("erro-protocolo").textContent = estado.Erro;
+      modal.classList.add("aberto");
+    }
+
+    document.getElementById("btn-agendar-consulta").addEventListener("click", () => {
+      setTimeout(() => modal.classList.add("aberto"), estado.Atraso);
+    });
+  </script>
+</body>
+</html>

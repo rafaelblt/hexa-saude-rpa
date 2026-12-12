@@ -22,6 +22,9 @@ dependencies = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "navegador: abre o Chrome de verdade, contra a réplica local da plataforma (tests/replica)",
+]
 
 [tool.ruff]
 line-length = 100
