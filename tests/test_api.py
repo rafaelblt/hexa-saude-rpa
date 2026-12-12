@@ -2,9 +2,10 @@ from contextlib import nullcontext
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.api import criar_api
-from app.banco import OrigemExecucao, abrir_banco
+from app.banco import Execucao, OrigemExecucao, StatusExecucao, abrir_banco
 from app.execucao import iniciar_execucao, rodar_execucao
 from tests.exemplos import FilaFalsa, RoboFalso, item_exemplo
 
@@ -16,9 +17,29 @@ def sessoes(tmp_path):
     return abrir_banco(f"sqlite:///{tmp_path / 'teste.db'}")
 
 
+class RodarFalso:
+    """No lugar do robô de verdade: roda a execução com a fila e o robô falsos, e
+    anota cada IDExecucao que recebeu."""
+
+    def __init__(self, sessoes, itens):
+        self.sessoes = sessoes
+        self.itens = itens
+        self.chamadas = []
+
+    def __call__(self, id_execucao):
+        self.chamadas.append(id_execucao)
+        robo = RoboFalso()
+        rodar_execucao(self.sessoes, id_execucao, FilaFalsa(self.itens), lambda: nullcontext(robo))
+
+
 @pytest.fixture
-def cliente(sessoes):
-    return TestClient(criar_api(sessoes))
+def rodar(sessoes):
+    return RodarFalso(sessoes, [item_exemplo(1), item_exemplo(2)])
+
+
+@pytest.fixture
+def cliente(sessoes, rodar):
+    return TestClient(criar_api(sessoes, rodar))
 
 
 def execucao_terminada(sessoes, itens=(), recusar=(), origem=OrigemExecucao.MANUAL) -> int:
@@ -26,6 +47,39 @@ def execucao_terminada(sessoes, itens=(), recusar=(), origem=OrigemExecucao.MANU
     robo = RoboFalso(recusar)
     rodar_execucao(sessoes, id_execucao, FilaFalsa(itens), lambda: nullcontext(robo))
     return id_execucao
+
+
+# ---------- POST /execucoes ----------
+
+
+def test_dispara_uma_execucao_manual_e_responde_com_o_id(cliente, rodar, sessoes):
+    resposta = cliente.post("/execucoes")
+
+    assert resposta.status_code == 202
+    id_execucao = resposta.json()["IDExecucao"]
+    assert resposta.json() == {"IDExecucao": id_execucao, "Status": "EM_ANDAMENTO"}
+    # O TestClient espera a tarefa em segundo plano: o robô já rodou nesta execução.
+    assert rodar.chamadas == [id_execucao]
+    execucao = cliente.get(f"/execucoes/{id_execucao}").json()
+    assert (execucao["Origem"], execucao["Status"], execucao["TotalSucesso"]) == (
+        "MANUAL",
+        "SUCESSO",
+        2,
+    )
+
+
+def test_recusa_com_409_se_ja_ha_uma_execucao_em_andamento(cliente, rodar, sessoes):
+    em_andamento = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
+
+    resposta = cliente.post("/execucoes")
+
+    assert resposta.status_code == 409
+    assert resposta.json() == {"Mensagem": "Execução recusada: já há uma execução em andamento"}
+    assert rodar.chamadas == []
+    # A recusada não é registrada, e a que estava em andamento segue nela.
+    with sessoes() as sessao:
+        [execucao] = sessao.scalars(select(Execucao)).all()
+    assert (execucao.IDExecucao, execucao.Status) == (em_andamento, StatusExecucao.EM_ANDAMENTO)
 
 
 # ---------- GET /execucoes ----------

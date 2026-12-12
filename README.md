@@ -42,8 +42,17 @@ da API da plataforma.
 
 | Rota | O que faz |
 | --- | --- |
+| `POST /execucoes` | Dispara uma execução, com Origem `MANUAL`, e responde na hora com 202 e o `IDExecucao`; o robô roda em seguida, numa thread. 409 se já houver uma execução em andamento. |
 | `GET /execucoes` | O histórico, da execução mais nova para a mais antiga, sem os pacientes. `?Limite=N` devolve só as N últimas (padrão: 50). |
 | `GET /execucoes/{IDExecucao}` | Uma execução, com os pacientes processados, na ordem da fila. 404 se ela não existe. |
+
+Para disparar uma execução e acompanhá-la:
+
+```sh
+curl -X POST http://127.0.0.1:8000/execucoes
+# {"IDExecucao":4,"Status":"EM_ANDAMENTO"}
+curl http://127.0.0.1:8000/execucoes/4
+```
 
 ## Linha de comando
 
@@ -98,6 +107,10 @@ jq 'select(.Evento == "PacienteConcluido" and .Status == "FALHA")' logs/execucao
 
 O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
 
+- **Execução assíncrona:** o `POST /execucoes` registra a execução e responde
+  com 202 antes de o robô começar. O robô roda numa tarefa em segundo plano do
+  FastAPI, que vai para uma thread porque o robô é síncrono, e a API continua
+  atendendo enquanto isso.
 - **Linha de comando:** a execução pedida pelo `python -m app executar` é
   registrada com a origem `MANUAL`, como a pedida pela API.
 - **Fila vazia:** a execução termina com `SUCESSO` e `TotalItens` 0, sem abrir o

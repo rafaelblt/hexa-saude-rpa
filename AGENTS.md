@@ -7,11 +7,10 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 
 ## Estado
 
-A API sobe com `uv run uvicorn app.servidor:criar_app --factory` e, por
-enquanto, só mostra as execuções. A linha de comando, para o desenvolvimento,
+A API sobe com `uv run uvicorn app.servidor:criar_app --factory`, dispara o
+robô e mostra as execuções. A linha de comando, para o desenvolvimento,
 roda o robô (`uv run python -m app executar`), mostra a fila, a reseta, lista as
-execuções e destrava uma execução presa. Faltam o disparo pela API, as métricas
-e o agendador.
+execuções e destrava uma execução presa. Faltam as métricas e o agendador.
 
 ## Onde está cada coisa
 
