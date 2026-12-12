@@ -1,65 +1,91 @@
 # hexa-saude-rpa
 
 Robô (RPA) em Python que agenda consultas na plataforma da Clínica Hexa Saúde,
-uma clínica fictícia: lê a fila de pacientes numa API, preenche e confirma cada
-agendamento no site e só então tira o paciente da fila. Uma API em FastAPI
-aciona o robô e mostra as execuções e as métricas; o APScheduler o executa a
-cada 30 minutos.
+uma clínica fictícia. Ele lê a fila de pacientes numa API, preenche e confirma
+cada agendamento no site, como uma pessoa faria, e só então tira o paciente da
+fila. Uma API em FastAPI aciona o robô e mostra as execuções e as métricas; o
+APScheduler o executa a cada 30 minutos. Cada execução e cada paciente ficam
+registrados no banco, SQLite ou PostgreSQL.
 
-Em construção. Este README será reescrito com as instruções de execução e as
-decisões técnicas.
+| Pedido no enunciado | Onde está |
+| --- | --- |
+| RF01: robô de agendamento | `app/robo.py` (a tela, com o BotCity), `app/fila.py` (a API da fila) e `app/execucao.py` (o caminho de cada paciente) |
+| RF02: API de orquestração | `app/api.py`, com o Swagger em `/docs` |
+| RF03: execução a cada 30 minutos | `app/agendador.py`; uma execução por vez, garantida pelo banco |
+| RF04: registro das execuções | `app/banco.py`, com o modelo de dados do enunciado |
+| D1: Docker com o navegador | `Dockerfile` e `compose.yaml`, com o Chromium headless no container |
+| D2: PostgreSQL no Docker | `compose.yaml`, com o PostgreSQL 19 |
+| D3: evidências e retentativa | um print da tela por paciente que falha; `TENTATIVAS` por paciente |
+| D4: testes automatizados | `tests/`, sem navegador nem rede, repetidos pelo CI a cada push |
 
-## Como rodar (primeira versão)
+## Como rodar
 
-Pré-requisitos: Python 3.14, [uv](https://docs.astral.sh/uv/) e Google Chrome.
+**Ao subir, a API já roda o robô uma vez,** e ele agenda de verdade os
+pacientes que estiverem na fila do protocolo.
 
-```sh
-cp .env.example .env     # e preencha o PROTOCOLO
-uv sync
-uv run uvicorn app.servidor:criar_app --factory  # a API, em http://127.0.0.1:8000
-uv run pytest                                    # os testes, sem navegador nem rede
-```
+### Com Docker
 
-O robô agenda de verdade na plataforma e tira os pacientes da fila.
-
-Se um paciente falha por lentidão, rede ou porque a tela mudou no meio de uma
-ação (outro elemento cobriu o clique, ou a página desenhou o elemento de novo),
-o robô tenta de novo, recomeçando da tela, até `TENTATIVAS` vezes. Uma recusa
-da plataforma não ganha nova tentativa, porque se repetiria. Cada paciente que
-falha deixa um print da tela em `evidencias/`, que fica fora do Git porque a
-tela mostra o protocolo.
-
-Cada execução fica registrada no banco da `DATABASE_URL`, por padrão o arquivo
-SQLite `hexa-saude.db` (no Docker, o PostgreSQL): a execução quando começa,
-cada paciente assim que termina e, no fim, a duração, os totais e o status.
-
-## Com Docker
-
-O `compose.yaml` sobe a API, com o agendador e o Chromium, e o PostgreSQL onde
-ficam as execuções. Pré-requisito: Docker com o Compose.
+Pré-requisito: Docker com o Compose.
 
 ```sh
 cp .env.example .env         # e preencha o PROTOCOLO
 docker compose up --build    # a API, em http://127.0.0.1:8000/docs
 ```
 
-- Do `.env`, o compose passa ao container só a URL da plataforma, o protocolo e
-  o ritmo do robô (`ESPERA_SEGUNDOS`, `TENTATIVAS` e `INTERVALO_MINUTOS`). O
-  banco, o Chromium e as pastas são do container. Sem o protocolo, o compose
-  nem sobe.
-- A API só atende nesta máquina, em `127.0.0.1`: ela não tem autenticação, e o
-  `POST` dispara o robô.
-- Os prints e os logs de cada execução ficam no volume `dados`; o
-  `docker compose cp api:/dados ./dados` os copia para a máquina. O console
-  sai em `docker compose logs -f api`.
-- O `docker compose down` para tudo e mantém o banco; com `-v`, apaga também o
-  banco, os prints e os logs.
-- O `docker stop` espera até 2 minutos a execução em andamento terminar.
+O compose sobe a API, com o agendador e o Chromium, e o PostgreSQL onde ficam
+as execuções. O primeiro build baixa o Chromium e leva alguns minutos.
 
-## API
+- **Do `.env`, o container recebe só** a URL da plataforma, o protocolo e o
+  ritmo do robô (`ESPERA_SEGUNDOS`, `TENTATIVAS` e `INTERVALO_MINUTOS`). O
+  banco, o Chromium e as pastas são do container, e um `.env` feito para rodar
+  sem Docker não os muda. Sem o protocolo, o compose nem sobe.
+- **A API só atende nesta máquina,** em `127.0.0.1`: ela não tem autenticação,
+  e o `POST` dispara o robô.
+- **Os prints e os logs de cada execução** ficam no volume `dados`. O
+  `docker compose cp api:/dados ./dados` os copia para a máquina, e o console
+  sai em `docker compose logs -f api`.
+- **Para parar,** `docker compose down`, que mantém o banco; com `-v`, apaga
+  também o banco, os prints e os logs. O `docker stop` espera até 2 minutos a
+  execução em andamento terminar.
+
+### Sem Docker
+
+Pré-requisitos: Python 3.14, [uv](https://docs.astral.sh/uv/) e Google Chrome.
+O chromedriver certo é baixado pelo Selenium Manager na primeira execução.
+
+```sh
+cp .env.example .env                             # e preencha o PROTOCOLO
+uv sync
+uv run uvicorn app.servidor:criar_app --factory  # a API, em http://127.0.0.1:8000/docs
+```
+
+Assim, as execuções ficam no arquivo SQLite `hexa-saude.db`, os prints em
+`evidencias/` e os logs em `logs/`, todos fora do Git.
+
+### Configuração
+
+Tudo vem de variáveis de ambiente ou do `.env`, que fica fora do Git. O
+`.env.example` traz cada uma comentada.
+
+| Variável | Padrão | O que é |
+| --- | --- | --- |
+| `URL_PLATAFORMA` | (obrigatória) | O endereço da plataforma, `https://hexasaude.kogui.com.br`. |
+| `PROTOCOLO` | (obrigatória) | O protocolo (GUID) recebido por e-mail, que dá acesso à fila. |
+| `HEADLESS` | `true` | O Chrome sem janela; `false` abre a janela, para acompanhar o robô. |
+| `ESPERA_SEGUNDOS` | `10` | O tempo máximo de espera por um elemento da tela ou uma resposta da API da fila. |
+| `TENTATIVAS` | `3` | Quantas vezes tentar cada paciente, só nas falhas passageiras. |
+| `INTERVALO_MINUTOS` | `30` | De quantos em quantos minutos o agendador roda o robô. |
+| `PASTA_EVIDENCIAS` | `evidencias` | Onde ficam os prints dos pacientes que falham. |
+| `PASTA_LOGS` | `logs` | Onde fica o log de cada execução, em JSON. |
+| `DATABASE_URL` | `sqlite:///hexa-saude.db` | O banco. O mesmo código serve ao PostgreSQL: `postgresql+psycopg://usuario:senha@servidor:5432/banco`. |
+| `CHROME_BIN`, `CHROMEDRIVER` | (vazios) | Opcionais: outro Chrome e outro chromedriver. O Docker os usa para o Chromium. |
+
+## Como usar
+
+### API
 
 A API é o jeito principal de usar o robô. A documentação Swagger fica na
-própria API, em http://127.0.0.1:8000/docs. Os contratos estão em PascalCase,
+própria API, em <http://127.0.0.1:8000/docs>. Os contratos estão em PascalCase,
 como no enunciado, e os erros vêm como `{"Mensagem": "..."}`, no mesmo formato
 da API da plataforma.
 
@@ -67,8 +93,8 @@ da API da plataforma.
 | --- | --- |
 | `POST /execucoes` | Dispara uma execução, com Origem `MANUAL`, e responde na hora com 202 e o `IDExecucao`; o robô roda em seguida, numa thread. 409 se já houver uma execução em andamento. |
 | `GET /execucoes` | O histórico, da execução mais nova para a mais antiga, sem os pacientes. `?Limite=N` devolve só as N últimas (padrão: 50). |
-| `GET /execucoes/{IDExecucao}` | Uma execução, com os pacientes processados, na ordem da fila. 404 se ela não existe. |
-| `GET /metricas` | O total de execuções, os pacientes com sucesso, falha e ignorados, a taxa de sucesso, a duração média, a última execução e a próxima execução agendada. |
+| `GET /execucoes/{IDExecucao}` | Uma execução, com os pacientes processados, na ordem da fila: status, tentativas, mensagem de erro e o caminho do print. 404 se ela não existe. |
+| `GET /metricas` | As métricas de todas as execuções (abaixo). |
 
 Para disparar uma execução e acompanhá-la:
 
@@ -79,35 +105,231 @@ curl http://127.0.0.1:8000/execucoes/4
 curl http://127.0.0.1:8000/metricas
 ```
 
-## Execução agendada
+| Campo de `/metricas` | O que é |
+| --- | --- |
+| `TotalExecucoes` | Quantas execuções há no banco, de qualquer origem e status. |
+| `TotalItensSucesso`, `TotalItensFalha` | Os pacientes agendados e os que falharam, somando todas as execuções. |
+| `TotalItensIgnorados` | Os pacientes cuja consulta já estava na tela e que só saíram da fila (ver [Premissas](#premissas)). |
+| `TaxaSucesso` | `sucesso / (sucesso + falha) × 100`, com uma casa decimal; `null` se nenhum paciente foi tentado. |
+| `DuracaoMediaSegundos` | A média das execuções com duração conhecida. |
+| `UltimaExecucao` | A execução mais recente, como no `GET /execucoes`. |
+| `ProximaExecucao` | Quando o agendador roda o robô de novo, em UTC. |
+
+### Execução agendada
 
 O APScheduler sobe e para junto com a API. Ele roda o robô assim que a API
 sobe e depois a cada 30 minutos, com Origem `AGENDADA`; o intervalo vem da
-`INTERVALO_MINUTOS`. É o `BackgroundScheduler`: ele tem a sua própria thread e
-roda o robô numa thread do seu pool, sem travar a API. Ao parar a API, ele
-espera a execução agendada que estiver rodando terminar e registrar o fim.
+`INTERVALO_MINUTOS`. Se já houver uma execução em andamento, a agendada é
+ignorada, com o evento `ExecucaoAgendadaIgnorada` no log, e a próxima vem no
+horário de sempre. Ao parar a API, o agendador espera a execução que estiver
+rodando terminar e registrar o fim.
 
-## Linha de comando
+### Linha de comando
 
-Para o desenvolvimento, o `uv run python -m app <comando>` reúne a execução e o
-que ajuda a testar o robô. Sem comando, mostra a ajuda; `-h` depois de um comando mostra as opções
-dele.
+Para o desenvolvimento, o `uv run python -m app <comando>` reúne o que ajuda a
+testar o robô sem a API. Sem comando, mostra a ajuda; `-h` depois de um
+comando mostra as opções dele.
 
 | Comando | O que faz |
 | --- | --- |
-| `api [--porta N] [--host H]` | Sobe a API e o agendador, o mesmo que o `uvicorn` de "Como rodar", até o Ctrl+C. O Swagger fica em `/docs`. |
+| `api [--porta N] [--host H]` | Sobe a API e o agendador, o mesmo que o `uvicorn` de "Sem Docker", até o Ctrl+C. |
 | `executar [--janela]` | Uma execução de verdade: agenda os pendentes e os tira da fila. Com `--janela`, o Chrome abre com janela, para acompanhar o robô. |
 | `fila [--todos]` | Os pacientes pendentes na fila; com `--todos`, também os que já saíram. |
 | `resetar [--manter-agendamentos]` | Devolve os pacientes à fila, para testar de novo. A plataforma apaga junto as consultas agendadas do protocolo; com `--manter-agendamentos`, elas ficam, e a próxima execução marca os pacientes como `IGNORADO`. Pede confirmação (`-s` não pede). |
 | `execucoes [ID] [-n N]` | As últimas execuções do banco. Com um `IDExecucao`, os pacientes dela, com a mensagem e o print de cada falha. |
-| `destravar` | Encerra com `FALHA` a execução que ficou `EM_ANDAMENTO` porque o processo parou sem registrar o fim, e que recusaria as próximas. Pede confirmação (`-s` não pede). |
+| `destravar` | Encerra com `FALHA` a execução que ficou `EM_ANDAMENTO` porque o processo parou sem registrar o fim. Pede confirmação (`-s` não pede). |
 
-Um teste do zero: `resetar`, `fila` (10 pendentes), `executar`, `execucoes`
-e `fila` de novo (vazia). Como o `resetar` apaga as consultas, depois dele é
-preciso rodar o robô até o fim: a entrega exige a fila vazia e as consultas
+Um teste do zero: `resetar`, `fila` (10 pendentes), `executar`, `execucoes` e
+`fila` de novo (vazia). Como o `resetar` apaga as consultas, depois dele é
+preciso rodar o robô até o fim, para a fila ficar vazia e as consultas
 agendadas.
 
-## Logs
+## Como o robô funciona
+
+```mermaid
+flowchart TD
+    post["POST /execucoes<br>(api.py)"] --> registra
+    job["job de 30 minutos<br>(agendador.py)"] --> registra
+    registra["registra a execução EM_ANDAMENTO<br>(o banco recusa uma segunda)"] --> fila
+    fila["lê os pendentes<br>(fila.py)"] --> paciente
+    paciente["cada paciente, na ordem da fila<br>(execucao.py e robo.py)"] --> grava
+    grava["grava o paciente assim que ele termina"] --> paciente
+    grava --> fim["fecha a execução: duração, totais e status"]
+```
+
+### O caminho de cada paciente
+
+1. **Abre a tela de agendamento do zero.** Se a sessão caiu, entra de novo pela
+   página inicial: "Agendar Consulta" e o protocolo.
+2. **Procura a consulta na tabela "Consultas agendadas".** Se ela já está lá, o
+   paciente só sai da fila, com status `IGNORADO`. É o caso de uma execução
+   que caiu entre confirmar e tirar o paciente da fila; sem essa conferência,
+   a próxima agendaria de novo. Se quem agendou foi uma tentativa anterior
+   desta mesma execução, o status é `SUCESSO`.
+3. **Preenche o formulário com os dados exatos da fila.** O médico é escolhido
+   pela opção do CRM dele, e o tipo de consulta pelo texto exato. O filtro do
+   tipo casa com pedaços do texto: "Consulta" traz também "Primeira Consulta" e
+   "Teleconsulta".
+4. **Abre o popup e confere o resumo contra a fila,** campo a campo. Se algo
+   diverge, cancela sem gravar e registra a diferença.
+5. **Confirma e espera a página nova** que o servidor devolve. Se ela traz o
+   alerta de erro, a plataforma recusou.
+6. **Só aceita o sucesso com a consulta na tabela.** O aviso de sucesso some
+   em segundos; a tabela é a prova que fica.
+7. **Só então tira o paciente da fila,** com o `PUT .../remover/{ordem}`. Um
+   409, de quem já tinha saído, vai para o log e não é falha.
+8. **Grava o paciente no banco,** antes de passar ao próximo. Se a execução
+   cair depois, ele já está registrado.
+
+A falha num paciente não interrompe os outros: ela é registrada, com a
+mensagem e o print, e o robô segue para o próximo.
+
+### Falhas e novas tentativas
+
+O robô separa as falhas em dois tipos, e é isso que decide uma nova tentativa:
+
+- **Passageira:** lentidão (um elemento que não aparece em `ESPERA_SEGUNDOS`),
+  rede, a API da fila fora do ar (5xx), ou a tela mudando no meio de uma ação:
+  outro elemento cobriu o clique, ou a página desenhou o elemento de novo. O
+  paciente ganha uma nova tentativa, até `TENTATIVAS` vezes, recomeçando da
+  tela. Cada tentativa confere a tabela antes de agendar, então nunca agenda
+  duas vezes.
+- **Definitiva:** a plataforma recusou (uma validação embaixo de um campo, o
+  alerta de erro depois de confirmar, um médico ou tipo que não está na lista),
+  o popup divergiu da fila, ou a API da fila recusou o pedido (404 ou 422).
+  Tentar de novo daria no mesmo, então o paciente falha na hora.
+
+Qualquer outra exceção é um defeito do robô: o paciente falha sem nova
+tentativa, e o log leva o traceback. Em todos os casos, a `MensagemErro`
+guarda a primeira linha do erro, e um print da tela vai para
+`PASTA_EVIDENCIAS`, com o caminho em `EvidenciaCaminho`.
+
+### O status da execução
+
+- **`SUCESSO`:** nenhum paciente falhou. Vale para a fila vazia e para os
+  `IGNORADO`.
+- **`SUCESSO_PARCIAL`:** alguns pacientes falharam, outros não.
+- **`FALHA`:** todos os pacientes falharam, ou a execução não chegou ao fim (a
+  fila não respondeu, o navegador não abriu, o processo parou). Nesse caso, o
+  motivo fica na `MensagemErro` da execução.
+
+## Arquitetura
+
+Cada parte tem o seu módulo, em `app/`:
+
+| Módulo | O que faz |
+| --- | --- |
+| `config.py` | A configuração, lida do ambiente e do `.env`. |
+| `banco.py` | O modelo de dados do enunciado e a conexão com o banco. |
+| `fila.py` | O cliente da API da fila: os pendentes e a remoção, com os erros 404, 409, 422 e 5xx tratados um a um. |
+| `navegador.py` | Abre o Chrome pelo BotCity, com o idioma e o driver. |
+| `robo.py` | Os passos na tela de agendamento e o que ela deve mostrar. |
+| `execucao.py` | Inicia uma execução, percorre a fila, decide o status de cada paciente e registra tudo no banco. |
+| `plataforma.py` | Monta a fila e o robô de verdade em volta da execução. |
+| `api.py` | A API, com os contratos em PascalCase. |
+| `agendador.py` | O job do APScheduler. |
+| `servidor.py` | Junta as peças de verdade: o uvicorn sobe a API por aqui. |
+| `comandos.py` | A linha de comando. |
+| `logs.py` | Os logs como eventos, no console e em JSON. |
+| `erros.py` | As falhas passageiras e definitivas. |
+
+**A execução não conhece a tela.** O `execucao.py` recebe a fila e o robô
+prontos, e por isso é testado com uma fila e um robô falsos, sem navegador. Do
+mesmo jeito, a API e o agendador recebem pronta a função que roda o robô: quem
+os liga às peças de verdade é o `servidor.py`. O
+[import-linter](https://import-linter.readthedocs.io/) confere essas regras nas
+checagens e no CI, pelos contratos do `pyproject.toml`: a execução, a API e o
+agendador não importam a tela, o BotCity nem o Selenium, e o banco não importa
+a fila, a tela nem a execução.
+
+### Modelo de dados
+
+As tabelas `Execucao` e `ExecucaoItem` seguem o modelo do enunciado, com os
+mesmos nomes, tipos e enumerações, sem campos a mais. Os itens pertencem à
+execução e somem com ela, como na composição do diagrama. O que o modelo
+ganhou:
+
+- **O índice `UmaExecucaoEmAndamento`,** único e parcial: vale só para as
+  execuções `EM_ANDAMENTO`. É ele que garante uma execução por vez (ver
+  [Premissas](#premissas)).
+- **Datas e horas em UTC.** A API as devolve com o `Z` no fim.
+- **Enumerações como texto,** e não como o tipo `ENUM` do PostgreSQL, para o
+  banco ser igual no SQLite e no PostgreSQL.
+
+A estrutura é criada pelo `create_all` do SQLAlchemy toda vez que o programa
+sobe, que só cria as tabelas que faltam. É o script de inicialização que o
+enunciado aceita no lugar de migrations.
+
+## Decisões técnicas
+
+- **BotCity.** O robô usa o BotCity (`botcity-framework-web`), a ferramenta
+  citada na vaga para o dia a dia. Neste escopo, a diferença para o Selenium
+  puro é pequena: o BotCity Web roda sobre o Selenium, e o próprio
+  `find_element` dele é uma espera explícita do Selenium. Onde ele não cobre,
+  como a recarga da página depois de confirmar, o robô usa o `WebDriverWait`
+  do Selenium pelo `bot.driver`. Os contornos que ele pediu:
+  - No Python 3.12 ou mais novo, o `import botcity.web` quebra: ele importa o
+    `undetected-chromedriver`, que usa o `distutils`, removido da linguagem. O
+    `setuptools` traz um substituto.
+  - Ele não baixa o chromedriver. Sem Docker, o caminho vem do Selenium
+    Manager, que vem com o Selenium; no Docker, do pacote `chromium-driver`.
+  - O `find_element` devolve `None` quando o elemento não aparece. Uma função
+    do robô lança no lugar um erro com o seletor.
+  - O `save_screenshot` dele grava uma imagem preta quando a captura falha. O
+    print usa o do Selenium, que avisa a falha.
+- **O idioma do navegador.** Os campos de data e hora seguem o formato do
+  idioma do navegador: em inglês, digitar a data em `DDMMAAAA` vira outro ano.
+  No Linux, o Chrome ignora o `--lang` e segue a variável `LANGUAGE=pt_BR`, e o
+  Chromium do Debian precisa do pacote `chromium-l10n` para ter o português. O
+  popup confere de qualquer jeito a data e a hora que a tela entendeu.
+- **Esperas sempre explícitas.** Nenhum `sleep`: o robô espera cada elemento
+  aparecer (e ficar clicável, quando vai clicar), até `ESPERA_SEGUNDOS`.
+- **Seletores estáveis.** A tela tem `id` em tudo, e o robô os usa. Nos combos,
+  nunca a primeira opção às cegas: o médico pelo atributo com o CRM, o tipo
+  pelo texto exato.
+- **API assíncrona com o robô síncrono.** O `POST /execucoes` registra a
+  execução e responde 202. O robô roda numa tarefa em segundo plano do
+  FastAPI, que vai para uma thread porque o robô é síncrono, e a API continua
+  atendendo enquanto isso.
+- **APScheduler 3.** O `BackgroundScheduler` tem a sua própria thread e roda o
+  robô numa thread do seu pool, sem travar a API. Ele sobe e para no ciclo de
+  vida do FastAPI. A série 4 do APScheduler ainda não é estável e muda toda a
+  API, então a dependência fica em `>=3.11,<4`.
+- **Uma execução por vez, no banco.** Uma trava em memória não serviria a dois
+  processos, como a API e a linha de comando, e uma consulta antes de inserir
+  deixaria passar dois pedidos no mesmo instante. O índice único parcial faz o
+  próprio banco recusar a segunda execução.
+- **Logs como eventos.** Cada linha tem um nome de evento e campos em
+  PascalCase, com o `IDExecucao` e a `Ordem` do paciente, para responder "o que
+  aconteceu com o paciente 3 da execução 7?". Nenhuma linha leva a URL da fila,
+  que contém o protocolo.
+
+As bibliotecas, além da stack pedida:
+
+| Biblioteca | Para quê |
+| --- | --- |
+| `httpx` | O cliente da API da fila, com tempo máximo de resposta. |
+| `pydantic-settings` | A configuração pelo ambiente e pelo `.env`, validada ao subir. |
+| `SQLAlchemy` 2 | O banco, com o mesmo código para SQLite e PostgreSQL. |
+| `psycopg` | O driver do PostgreSQL. |
+| `uvicorn` | O servidor da API. |
+| `setuptools` | O substituto do `distutils` que o BotCity ainda importa. |
+| `pytest`, `ruff`, `import-linter` | Só no desenvolvimento: os testes, o estilo e as regras de arquitetura. |
+
+### Docker
+
+- **Imagem:** `python:3.14-slim` com o Chromium, o chromedriver e o português
+  do Debian, na mesma versão. O `.dockerignore` deixa entrar só o código e as
+  dependências: o `.env`, com o protocolo, nunca vai para a imagem.
+- **PostgreSQL 19,** que a API espera ficar pronto antes de subir. Usuário e
+  senha são só deste banco, que não sai da rede do compose.
+- **Parada em ordem:** o `tini` repassa o sinal de parada à API e recolhe os
+  processos que o Chromium deixa. A API espera a execução em andamento, e o
+  compose dá a ela até 2 minutos.
+- **A imagem tem cerca de 2 GB.** O Chromium é a maior parte, e o BotCity traz
+  bibliotecas de imagem (OpenCV, NumPy) que este robô não usa.
+
+## Logs e evidências
 
 Cada linha de log é um evento, com o `IDExecucao` e a `Ordem` do paciente. No
 console, ela é legível:
@@ -116,8 +338,8 @@ console, ela é legível:
 2026-12-11 19:30:52,068 WARNING [execução 7 · ordem 3] a tentativa 1 de 3 falhou, tentando de novo: ...
 ```
 
-Cada execução grava também os seus eventos em `logs/execucao-<IDExecucao>.jsonl`
-(a pasta vem da `PASTA_LOGS` e fica fora do Git), uma linha de JSON por evento:
+Cada execução grava também os seus eventos em `logs/execucao-<IDExecucao>.jsonl`,
+uma linha de JSON por evento:
 
 ```json
 {"Hora": "2026-12-11T22:30:52.068+00:00", "Nivel": "WARNING", "Modulo": "app.execucao", "IDExecucao": 7, "Ordem": 3, "Evento": "TentativaFalhou", "Mensagem": "...", "Tentativa": 1, "MensagemErro": "..."}
@@ -126,10 +348,10 @@ Cada execução grava também os seus eventos em `logs/execucao-<IDExecucao>.jso
 Os eventos: `ExecucaoRegistrada` (só no console), `FilaLida`, `PacienteIniciado`,
 `TentativaFalhou`, `AgendadoNaTentativaAnterior`, `JaSaiuDaFila`, `PrintNaoSalvo`,
 `PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado`, `ExecucaoFinalizada` e
-`ExecucaoAgendadaIgnorada` (só no console).
-Todo paciente termina num único `PacienteConcluido`, com o `Status`, as
-`Tentativas` e a `DuracaoSegundos`; a falha vem com a `MensagemErro`, o print e,
-se for um erro inesperado, o `Traceback`.
+`ExecucaoAgendadaIgnorada` (só no console). Todo paciente termina num único
+`PacienteConcluido`, com o `Status`, as `Tentativas` e a `DuracaoSegundos`; a
+falha vem com a `MensagemErro`, o print e, se for um erro inesperado, o
+`Traceback`.
 
 O JSON está pronto para uma ferramenta de monitoramento. Sem uma, o `jq` já
 responde perguntas como "quais pacientes falharam?":
@@ -138,24 +360,42 @@ responde perguntas como "quais pacientes falharam?":
 jq 'select(.Evento == "PacienteConcluido" and .Status == "FALHA")' logs/execucao-7.jsonl
 ```
 
+Cada paciente que falha deixa um print da tela em `PASTA_EVIDENCIAS`
+(`evidencias/`, ou `/dados/evidencias` no Docker), com o nome
+`<data-hora>-ordem-<N>.png`. O caminho fica no `EvidenciaCaminho` do paciente,
+no banco e no `GET /execucoes/{IDExecucao}`. A tela de agendamento mostra o
+protocolo, então os prints ficam fora do Git.
+
+## Testes e checagens
+
+Os testes não abrem o navegador nem chamam a rede: a fila e o robô são
+trocados por versões falsas, e a plataforma real nunca é chamada. Eles cobrem
+o caminho de cada paciente (sucesso, `IGNORADO`, falhas passageiras e
+definitivas, novas tentativas), o cliente da fila com cada tipo de resposta da
+API, o que a tela deve mostrar na tabela e no popup, o banco e a trava de uma
+execução por vez, a API, o agendador, a subida do servidor, os logs e a linha
+de comando.
+
+```sh
+uv run ruff check .          # estilo e erros comuns
+uv run ruff format --check . # formatação
+uv run lint-imports          # regras de arquitetura
+uv run pytest                # testes
+```
+
+O CI, no GitHub Actions, roda as mesmas checagens a cada push.
+
 ## Premissas
 
-O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
+O enunciado deixa alguns pontos em aberto. As escolhas feitas:
 
-- **Execução assíncrona:** o `POST /execucoes` registra a execução e responde
-  com 202 antes de o robô começar. O robô roda numa tarefa em segundo plano do
-  FastAPI, que vai para uma thread porque o robô é síncrono, e a API continua
-  atendendo enquanto isso.
-- **Linha de comando:** a execução pedida pelo `python -m app executar` é
-  registrada com a origem `MANUAL`, como a pedida pela API.
 - **Fila vazia:** a execução termina com `SUCESSO` e `TotalItens` 0, sem abrir o
   navegador.
 - **`IGNORADO`:** o paciente cuja consulta já estava na tabela, de uma execução
   que caiu antes de tirá-lo da fila; o robô só o tira da fila. Ele entra em
   `TotalItens`, mas não em `TotalSucesso` nem em `TotalFalha`.
-- **Execução que não chega ao fim:** se a fila não responde, o navegador não
-  abre ou o processo é interrompido, a execução termina com `FALHA` e o motivo
-  em `MensagemErro`. Os pacientes já processados continuam registrados.
+- **Linha de comando:** a execução pedida pelo `python -m app executar` é
+  registrada com a origem `MANUAL`, como a pedida pela API.
 - **Uma execução por vez:** quem garante é o banco, com um índice único que só
   vale para as execuções `EM_ANDAMENTO`. Uma segunda execução é recusada, mesmo
   que as duas sejam pedidas no mesmo instante: pela API, com 409; pelo job,
@@ -164,10 +404,10 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   como `FALHA` distorceria as métricas. No PostgreSQL, a recusada gasta um
   número da sequência, e o `IDExecucao` pula um; no SQLite, não.
 - **Taxa de sucesso:** é o percentual de sucesso entre os pacientes que o robô
-  tentou agendar, `sucesso / (sucesso + falha) × 100`, somando todas as
-  execuções. Os `IGNORADO` ficam fora da conta, porque já estavam agendados e
-  não são acerto nem erro do robô; o `/metricas` os mostra à parte. Sem nenhum
-  paciente tentado, a taxa vem vazia (`null`), e não 0.
+  tentou agendar, somando todas as execuções. Os `IGNORADO` ficam fora da
+  conta, porque já estavam agendados e não são acerto nem erro do robô; o
+  `/metricas` os mostra à parte. Sem nenhum paciente tentado, a taxa vem vazia
+  (`null`), e não 0.
 - **Duração média:** é a média das execuções com duração conhecida. As que
   ainda estão em andamento e as interrompidas ficam fora.
 - **Primeira execução agendada:** vem assim que a API sobe, e as seguintes a
@@ -185,17 +425,25 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   os pacientes já registrados, antes de ligar o agendador, para que a primeira
   execução agendada não seja recusada. Ela pode fazer isso sem perguntar: nesse
   momento nenhum robô dela está rodando, e só existe uma execução por vez.
+- **Duração da execução presa:** fica vazia. Não se sabe quando o processo
+  parou, e o tempo até o encerramento, que pode ser de dias, distorceria a
+  duração média.
 - **Quem roda o robô é a API.** A linha de comando é para o desenvolvimento e
   não deve rodar o robô contra o mesmo banco enquanto a API está no ar. Nela, o
   `python -m app destravar` encerra a execução presa à mão. Ele pergunta antes,
   porque só quem opera sabe se ainda há um robô rodando, e não mexe na execução
   se ela terminar enquanto a pergunta está na tela.
-- **Duração da execução presa:** fica vazia. Não se sabe quando o processo
-  parou, e o tempo até o encerramento, que pode ser de dias, distorceria a
-  duração média.
-- **Datas e horas:** guardadas em UTC.
-- **Estrutura do banco:** criada pelo `create_all` do SQLAlchemy ao abrir o
-  banco, que só cria as tabelas que faltam. Sem migrations.
 - **Container como root:** assim, o BotCity já abre o Chromium com
   `--no-sandbox`, que é como o Chrome costuma rodar em container. O container
   tem um processo só e abre só a plataforma.
+
+## Com mais tempo
+
+- **Migrations** com o Alembic. Hoje, mudar o modelo exige recriar o banco.
+- **Autenticação na API,** para ela poder sair desta máquina.
+- **Um teste de ponta a ponta** contra a plataforma, separado e desligado por
+  padrão, porque mexe na fila e nas consultas do protocolo.
+- **Alertas** quando uma execução termina com falha, por e-mail ou num canal
+  da equipe, em vez de depender de alguém olhar as métricas.
+- **Um orquestrador,** como o BotCity Maestro: a execução viraria uma tarefa
+  dele, a fila um Datapool, e os logs e os prints iriam para lá.

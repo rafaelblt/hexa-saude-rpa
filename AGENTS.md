@@ -13,7 +13,8 @@ as execuções e as métricas; o agendador sobe junto e roda o robô na hora e
 depois a cada 30 minutos. Antes, a API encerra a execução que ficou presa. A
 linha de comando, para o desenvolvimento, sobe a API (`uv run python -m app
 api`), roda o robô (`uv run python -m app executar`), mostra a fila, a reseta,
-lista as execuções e destrava uma execução presa. Falta o README final.
+lista as execuções e destrava uma execução presa. O README explica como rodar,
+as decisões técnicas e as premissas.
 
 ## Onde está cada coisa
 
