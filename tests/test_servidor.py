@@ -1,6 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.banco import OrigemExecucao, abrir_banco
+from app.execucao import execucao_em_andamento, iniciar_execucao
 from app.servidor import criar_app
 
 
@@ -19,3 +21,20 @@ def test_a_api_le_a_configuracao_e_abre_o_banco_dela(ambiente):
         assert cliente.get("/execucoes").json() == []
 
     assert (ambiente / "teste.db").exists()
+
+
+def test_ao_subir_encerra_a_execucao_que_ficou_presa(ambiente):
+    # Uma execução que ficou EM_ANDAMENTO: a API anterior parou no meio dela.
+    sessoes = abrir_banco(f"sqlite:///{ambiente / 'teste.db'}")
+    presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
+
+    with TestClient(criar_app()) as cliente:
+        execucao = cliente.get(f"/execucoes/{presa}").json()
+
+    assert (execucao["Status"], execucao["MensagemErro"], execucao["DuracaoSegundos"]) == (
+        "FALHA",
+        "interrompida: a API parou antes do fim",
+        None,
+    )
+    # Destravada: a próxima execução não será recusada.
+    assert execucao_em_andamento(sessoes) is None

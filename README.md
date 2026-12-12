@@ -141,13 +141,19 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas até aqui:
   na hora. Assim, subir a API não dispara o robô sozinho; para rodar na hora,
   há o `POST /execucoes`.
 - **Execução presa:** se o processo para sem conseguir registrar o fim (um
-  `kill`, uma queda de energia), a execução fica `EM_ANDAMENTO` e recusa as
-  próximas. Pela linha de comando, o `python -m app destravar` a encerra com
-  `FALHA`, contando os pacientes já registrados. Ele pergunta antes, porque só
-  quem opera sabe se ainda há um robô rodando, e não mexe na execução se ela
-  terminar enquanto a pergunta está na tela. A execução encerrada assim fica sem
-  `DuracaoSegundos`: não se sabe quando o processo parou, e o tempo até o
-  encerramento, que pode ser de dias, distorceria a duração média.
+  `docker stop` que não espera o robô, um `kill`, uma queda de energia), a
+  execução fica `EM_ANDAMENTO` e recusa as próximas. Ao subir, a API a encerra
+  com `FALHA` e a mensagem "interrompida: a API parou antes do fim", contando
+  os pacientes já registrados. Ela pode fazer isso sem perguntar: nesse
+  momento nenhum robô dela está rodando, e só existe uma execução por vez.
+- **Quem roda o robô é a API.** A linha de comando é para o desenvolvimento e
+  não deve rodar o robô contra o mesmo banco enquanto a API está no ar. Nela, o
+  `python -m app destravar` encerra a execução presa à mão. Ele pergunta antes,
+  porque só quem opera sabe se ainda há um robô rodando, e não mexe na execução
+  se ela terminar enquanto a pergunta está na tela.
+- **Duração da execução presa:** fica vazia. Não se sabe quando o processo
+  parou, e o tempo até o encerramento, que pode ser de dias, distorceria a
+  duração média.
 - **Datas e horas:** guardadas em UTC.
 - **Estrutura do banco:** criada pelo `create_all` do SQLAlchemy ao abrir o
   banco, que só cria as tabelas que faltam. Sem migrations.
