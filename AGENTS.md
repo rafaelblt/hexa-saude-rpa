@@ -14,14 +14,18 @@ rota do healthcheck do compose); o agendador sobe junto e roda o robô na hora e
 depois a cada 30 minutos. Antes, a API encerra a execução que ficou presa. A
 linha de comando, para o desenvolvimento, sobe a API (`uv run python -m app
 api`), roda o robô (`uv run python -m app executar`), mostra a fila, a reseta,
-lista as execuções e destrava uma execução presa. O README explica como rodar,
-as decisões técnicas e as premissas.
+lista as execuções e destrava uma execução presa. Quem abre o banco aplica antes
+as migrations do Alembic que faltam. O README explica como rodar, as decisões
+técnicas e as premissas.
 
 ## Onde está cada coisa
 
 - `app/config.py`: a configuração, lida do ambiente e do `.env`.
 - `app/banco.py`: o modelo de dados do enunciado (`Execucao`, `ExecucaoItem` e as
-  enumerações) e a conexão com o banco.
+  enumerações) e a conexão com o banco, que aplica as migrations ao abrir.
+- `app/migracoes/`: as migrations do Alembic. O `env.py` liga o Alembic ao banco,
+  e cada arquivo de `versions/` é uma mudança na estrutura. A linha de comando
+  do Alembic é configurada no `[tool.alembic]` do `pyproject.toml`.
 - `app/erros.py`: as falhas definitivas e passageiras, que guiam as novas tentativas.
 - `app/fila.py`: o cliente da API da fila (pendentes e remover; removidos e
   resetar, só para a linha de comando).
@@ -94,6 +98,13 @@ As regras de imports:
   réplica junto e confira na plataforma real à mão: a réplica não percebe a
   plataforma mudando. Cada falha nova que a réplica simula é um atributo da
   `Replica`, ligado pelo teste.
+- Banco: toda mudança no modelo (`app/banco.py`) vem com a sua migration. Gere
+  com `uv run alembic revision --autogenerate -m "o que mudou"`, com o banco da
+  `DATABASE_URL` na última versão, e revise o arquivo à mão: o autogenerate não
+  percebe tudo, e um nome trocado sai como uma coluna apagada e outra criada,
+  com os dados perdidos. A migration não importa o `app`. Uma migration que já
+  está na `main` não muda: a correção é outra migration. O
+  `tests/test_migracoes.py` falha se o modelo mudar sem a migration dele.
 - Esperas sempre explícitas: o `find_element` do BotCity com `waiting_time`, ou
   o `WebDriverWait` do Selenium pelo `bot.driver`. Nunca `bot.wait` nem `sleep`.
 - Protocolo, URLs e banco só por variáveis de ambiente (`.env`, fora do Git).

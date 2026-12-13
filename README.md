@@ -272,6 +272,7 @@ Cada parte tem o seu módulo, em `app/`:
 | --- | --- |
 | `config.py` | A configuração, lida do ambiente e do `.env`. |
 | `banco.py` | O modelo de dados do enunciado e a conexão com o banco. |
+| `migracoes/` | As migrations do Alembic, que o `banco.py` aplica ao subir. |
 | `fila.py` | O cliente da API da fila: os pendentes e a remoção, com os erros 404, 409, 422 e 5xx tratados um a um. |
 | `navegador.py` | Abre o Chrome pelo BotCity, com o idioma e o driver. |
 | `robo.py` | Os passos na tela de agendamento e o que ela deve mostrar. |
@@ -307,9 +308,25 @@ ganhou:
 - **Enumerações como texto,** e não como o tipo `ENUM` do PostgreSQL, para o
   banco ser igual no SQLite e no PostgreSQL.
 
-A estrutura é criada pelo `create_all` do SQLAlchemy toda vez que o programa
-sobe, que só cria as tabelas que faltam. É o script de inicialização que o
-enunciado aceita no lugar de migrations.
+A estrutura nasce das migrations do Alembic, em `app/migracoes/versions/`, que o
+programa aplica sozinho toda vez que sobe. Num banco vazio, elas criam tudo; num
+banco de uma versão anterior, só o que falta, sem perder as execuções. O Alembic
+anota a versão do banco na tabela `alembic_version`, e cada migration aplicada
+vira o evento `BancoMigrado` no log. As constraints têm nomes previsíveis, como
+`pk_Execucao`, iguais no SQLite e no PostgreSQL, para uma migration futura poder
+apagá-las ou trocá-las.
+
+Para mudar o modelo, com o banco da `DATABASE_URL` já na última versão:
+
+```sh
+uv run alembic revision --autogenerate -m "o que mudou"  # escreve a migration nova
+uv run alembic upgrade head --sql                        # mostra o SQL, sem tocar no banco
+```
+
+A migration gerada é revisada à mão antes do commit. Ela não importa o modelo:
+guarda os tipos do banco, como `sa.DateTime()`, para continuar igual quando o
+modelo mudar de novo. O `tests/test_migracoes.py` falha se o modelo mudar sem a
+migration dele.
 
 ## Decisões técnicas
 
@@ -350,6 +367,11 @@ enunciado aceita no lugar de migrations.
   processos, como a API e a linha de comando, e uma consulta antes de inserir
   deixaria passar dois pedidos no mesmo instante. O índice único parcial faz o
   próprio banco recusar a segunda execução.
+- **Migrations aplicadas ao subir.** O programa roda o `upgrade head` do Alembic
+  ao abrir o banco, antes de a API atender ou de o robô rodar, e o
+  `docker compose up` basta, sem um passo a mais. Com uma API só, duas subidas
+  nunca migram o banco ao mesmo tempo; com várias réplicas, a migration viraria
+  um passo do deploy, antes de subir a API.
 - **Logs como eventos.** Cada linha tem um nome de evento e campos em
   PascalCase, com o `IDExecucao` e a `Ordem` do paciente, para responder "o que
   aconteceu com o paciente 3 da execução 7?". Nenhuma linha leva a URL da fila,
@@ -362,6 +384,7 @@ As bibliotecas, além da stack pedida:
 | `httpx` | O cliente da API da fila, com tempo máximo de resposta. |
 | `pydantic-settings` | A configuração pelo ambiente e pelo `.env`, validada ao subir. |
 | `SQLAlchemy` 2 | O banco, com o mesmo código para SQLite e PostgreSQL. |
+| `alembic` | As migrations do banco. |
 | `psycopg` | O driver do PostgreSQL. |
 | `uvicorn` | O servidor da API. |
 | `setuptools` | O substituto do `distutils` que o BotCity ainda importa. |
@@ -429,8 +452,9 @@ Há dois tipos de teste, e nenhum chama a plataforma real.
 - **Com dublês, sem navegador nem rede.** A fila e o robô são trocados por
   versões falsas. Cobrem o caminho de cada paciente (sucesso, `IGNORADO`, falhas
   passageiras e definitivas, novas tentativas), o cliente da fila com cada tipo
-  de resposta da API, o banco e a trava de uma execução por vez, a API, o
-  agendador, a subida do servidor, os logs e a linha de comando.
+  de resposta da API, o banco e a trava de uma execução por vez, as migrations
+  (o banco migrado igual ao modelo, e o índice parcial no SQL do PostgreSQL), a
+  API, o agendador, a subida do servidor, os logs e a linha de comando.
 - **O robô no Chrome, contra uma réplica local da plataforma**
   (`tests/test_robo_na_replica.py`, com a marca `navegador`). A réplica, em
   `tests/replica/`, é um servidor em memória com só o que o robô usa: a página
@@ -517,7 +541,6 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
 
 ## Com mais tempo
 
-- **Migrations** com o Alembic. Hoje, mudar o modelo exige recriar o banco.
 - **Autenticação na API,** para ela poder sair desta máquina.
 - **Um teste de ponta a ponta** contra a plataforma, separado e desligado por
   padrão, porque mexe na fila e nas consultas do protocolo.
