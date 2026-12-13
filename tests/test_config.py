@@ -12,11 +12,11 @@ def longe_de_um_env_de_verdade(monkeypatch, tmp_path):
 
 
 def configuracao(**campos) -> Configuracao:
-    return Configuracao(
-        url_plataforma="https://plataforma.teste",
-        protocolo="00000000-0000-0000-0000-000000000000",
-        **campos,
-    )
+    obrigatorios = {
+        "url_plataforma": "https://plataforma.teste",
+        "protocolo": "00000000-0000-0000-0000-000000000000",
+    }
+    return Configuracao(**(obrigatorios | campos))
 
 
 def test_os_valores_padrao_sao_aceitos():
@@ -33,6 +33,9 @@ def test_os_valores_padrao_sao_aceitos():
         {"espera_segundos": -1},
         {"tentativas": 0},
         {"intervalo_minutos": 0},
+        # O .env.example traz o PROTOCOLO em branco, para preencher.
+        {"protocolo": ""},
+        {"url_plataforma": ""},
     ],
 )
 def test_recusa_os_valores_fora_dos_limites(campos):

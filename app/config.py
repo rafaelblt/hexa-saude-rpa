@@ -11,8 +11,10 @@ class Configuracao(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    url_plataforma: str
-    protocolo: str
+    # Obrigatórias e não vazias: o .env.example traz o PROTOCOLO em branco, e sem ele
+    # a API subiria e chamaria a fila sem protocolo.
+    url_plataforma: str = Field(min_length=1)
+    protocolo: str = Field(min_length=1)
     headless: bool = True
     espera_segundos: float = Field(default=10, gt=0)  # por um elemento ou pela API da fila
     tentativas: int = Field(default=3, ge=1)  # por paciente, só nas falhas passageiras
