@@ -133,7 +133,9 @@ def executar(config: Configuracao, janela: bool = False) -> int:
         # Pedida por alguém, como pela API: origem MANUAL.
         id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
     except ExecucaoEmAndamento as erro:
-        print(f"Execução recusada: {erro}. Tente de novo quando ela terminar.")
+        # Sem o ID quando a que rodava terminou entre a recusa e a consulta.
+        qual = f" (IDExecucao {erro.id_em_andamento})" if erro.id_em_andamento is not None else ""
+        print(f"Execução recusada: {erro}{qual}. Tente de novo quando ela terminar.")
         print("Se nenhum robô está rodando, ela ficou presa: veja python -m app destravar")
         return 1
     execucao = rodar_na_plataforma(config, sessoes, id_execucao)

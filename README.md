@@ -511,11 +511,12 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
 - **Uma execução por vez:** quem garante é o banco, com um índice único que só
   vale para as execuções `EM_ANDAMENTO`. Uma segunda execução é recusada, mesmo
   que as duas sejam pedidas no mesmo instante: pela API, com 409; pelo job,
-  ignorada, com o evento `ExecucaoAgendadaIgnorada` no log. Os dois dizem qual
-  execução está rodando, no `IDExecucaoEmAndamento`. A recusada não vira
-  registro em `Execucao`: o enunciado não tem um status para ela, e registrá-la
-  como `FALHA` distorceria as métricas. No PostgreSQL, a recusada gasta um
-  número da sequência, e o `IDExecucao` pula um; no SQLite, não.
+  ignorada, com o evento `ExecucaoAgendadaIgnorada` no log; pela linha de
+  comando, com uma mensagem. Os três dizem qual execução está rodando: a API
+  e o job no `IDExecucaoEmAndamento`, a linha de comando no texto. A recusada
+  não vira registro em `Execucao`: o enunciado não tem um status para ela, e
+  registrá-la como `FALHA` distorceria as métricas. No PostgreSQL, a recusada
+  gasta um número da sequência, e o `IDExecucao` pula um; no SQLite, não.
 - **Taxa de sucesso:** é o percentual de sucesso entre os pacientes que o robô
   tentou agendar, somando todas as execuções. Os `IGNORADO` ficam fora da
   conta, porque já estavam agendados e não são acerto nem erro do robô; o

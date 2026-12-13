@@ -6,12 +6,19 @@ from app.banco import Execucao, OrigemExecucao, StatusExecucao, abrir_banco
 from app.comandos import (
     destravar,
     detalhar_execucao,
+    executar,
     listar_execucoes,
     main,
     mostrar_fila,
     resetar,
 )
-from app.execucao import execucao_em_andamento, iniciar_execucao, rodar_execucao
+from app.config import Configuracao
+from app.execucao import (
+    ExecucaoEmAndamento,
+    execucao_em_andamento,
+    iniciar_execucao,
+    rodar_execucao,
+)
 from app.servidor import criar_app
 from tests.exemplos import FilaFalsa, RoboFalso, item_exemplo
 
@@ -26,6 +33,38 @@ def execucao_terminada(sessoes, itens=(), recusar=()) -> int:
     robo = RoboFalso(recusar)
     rodar_execucao(sessoes, id_execucao, FilaFalsa(itens), lambda: nullcontext(robo))
     return id_execucao
+
+
+# ---------- executar ----------
+
+
+@pytest.fixture
+def config(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # longe de um .env de verdade
+    return Configuracao(
+        url_plataforma="https://plataforma.teste",
+        protocolo="00000000-0000-0000-0000-000000000000",
+        database_url=f"sqlite:///{tmp_path / 'teste.db'}",
+    )
+
+
+def test_executar_recusado_diz_qual_execucao_esta_em_andamento(capsys, config):
+    em_andamento = iniciar_execucao(abrir_banco(config.database_url), OrigemExecucao.AGENDADA)
+
+    assert executar(config) == 1
+
+    saida = capsys.readouterr().out
+    assert f"já há uma execução em andamento (IDExecucao {em_andamento})." in saida
+
+
+def test_executar_recusado_sem_o_id_da_que_terminou_nesse_meio_tempo(monkeypatch, capsys, config):
+    def recusar(sessoes, origem):
+        raise ExecucaoEmAndamento(None)
+
+    monkeypatch.setattr("app.comandos.iniciar_execucao", recusar)
+
+    assert executar(config) == 1
+    assert "já há uma execução em andamento. Tente de novo" in capsys.readouterr().out
 
 
 # ---------- fila ----------
