@@ -88,6 +88,20 @@ def test_abrir_de_novo_mantem_o_que_ja_estava_gravado(tmp_path):
         assert sessao.scalar(select(func.count()).select_from(Execucao)) == 1
 
 
+def test_conexao_que_o_banco_derrubou_e_trocada_antes_de_usar(tmp_path):
+    # Num arquivo SQLite, como no PostgreSQL, a conexão volta para o pool e fica lá.
+    sessoes = abrir_banco(f"sqlite:///{tmp_path / 'execucoes.db'}")
+    with sessoes() as sessao:
+        conexao = sessao.connection().connection.dbapi_connection
+    # O banco reiniciou entre dois pacientes: a conexão parada no pool morreu.
+    conexao.close()
+
+    with sessoes.begin() as sessao:
+        sessao.add(nova_execucao())
+    with sessoes() as sessao:
+        assert sessao.scalar(select(func.count()).select_from(Execucao)) == 1
+
+
 def test_so_uma_execucao_em_andamento_por_vez():
     sessoes = abrir_banco("sqlite://")
     with sessoes.begin() as sessao:

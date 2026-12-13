@@ -187,7 +187,10 @@ def abrir_banco(url: str) -> sessionmaker[Session]:
     Roda toda vez que o programa sobe: num banco novo, cria a estrutura; num banco
     de uma versão anterior, o atualiza sem perder as execuções.
     """
-    motor = create_engine(url)
+    # pool_pre_ping: antes de entregar uma conexão parada no pool, confere que ela
+    # ainda responde e, se o banco a derrubou (reiniciou, cortou a ociosa), abre
+    # outra. Sem isso, a gravação de um paciente falharia e pararia a execução.
+    motor = create_engine(url, pool_pre_ping=True)
     migrar(motor)
     # Sem expirar no commit: os objetos continuam legíveis depois que a sessão fecha.
     return sessionmaker(motor, expire_on_commit=False)

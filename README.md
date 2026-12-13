@@ -263,6 +263,13 @@ na fila. A nova tentativa é a próxima execução, que o agendador roda em
 `INTERVALO_MINUTOS`. Repetir na hora, sem esperar, quase sempre daria no
 mesmo, e esperar dentro da execução seria o `sleep` que o robô evita.
 
+O banco também pode derrubar a conexão no meio de uma execução, quando o
+PostgreSQL reinicia. Antes de cada uso, o SQLAlchemy confere a conexão parada
+no pool e troca a que caiu (`pool_pre_ping`), e a gravação do próximo paciente
+não falha. Se o banco continuar fora do ar, a execução não consegue registrar o
+fim e fica `EM_ANDAMENTO` até a API subir de novo, que a encerra, ou até o
+`python -m app destravar`.
+
 ### O status da execução
 
 - **`SUCESSO`:** nenhum paciente falhou. Vale para a fila vazia e para os
