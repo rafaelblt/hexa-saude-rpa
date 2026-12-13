@@ -6,8 +6,21 @@ Entidade. O mesmo código serve ao SQLite e ao PostgreSQL: só muda a DATABASE_U
 
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Text, TypeDecorator, create_engine
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import (
+    DateTime,
+    Engine,
+    Enum,
+    ForeignKey,
+    Index,
+    MetaData,
+    Text,
+    TypeDecorator,
+    create_engine,
+)
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -63,7 +76,18 @@ def _enum(classe: type[StrEnum]) -> Enum:
 
 
 class Base(DeclarativeBase):
-    pass
+    # Um nome previsível para cada constraint, igual no SQLite e no PostgreSQL: uma
+    # migration precisa do nome para apagar ou trocar uma delas. É a convenção
+    # sugerida pela documentação do SQLAlchemy e do Alembic.
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(column_0_label)s",
+            "uq": "uq_%(table_name)s_%(column_0_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
 
 
 class Execucao(Base):
@@ -115,6 +139,31 @@ class ExecucaoItem(Base):
     MensagemErro: Mapped[str | None] = mapped_column(Text)
     EvidenciaCaminho: Mapped[str | None]
     ProcessadoEm: Mapped[datetime] = mapped_column(DataHoraUTC)
+
+
+# As migrations: o env.py, que conecta o Alembic ao banco, e as versões, uma por
+# mudança na estrutura.
+PASTA_MIGRACOES = Path(__file__).parent / "migracoes"
+
+
+def configuracao_das_migracoes() -> Config:
+    """A configuração do Alembic, sem arquivo: só a pasta das migrations."""
+    config = Config()
+    config.set_main_option("script_location", str(PASTA_MIGRACOES))
+    return config
+
+
+def migrar(motor: Engine) -> None:
+    """Aplica as migrations que o banco ainda não tem, até a última (upgrade head).
+
+    Num banco vazio, cria toda a estrutura; num banco em dia, não muda nada. O
+    Alembic anota a versão do banco na tabela alembic_version.
+    """
+    config = configuracao_das_migracoes()
+    with motor.begin() as conexao:
+        # O env.py usa esta conexão, em vez de abrir outra.
+        config.attributes["connection"] = conexao
+        command.upgrade(config, "head")
 
 
 def abrir_banco(url: str) -> sessionmaker[Session]:

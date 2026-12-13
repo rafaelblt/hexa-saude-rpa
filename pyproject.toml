@@ -5,6 +5,7 @@ description = "Robô que agenda consultas na plataforma da Clínica Hexa Saúde"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.20.1",
     # A série 4 do APScheduler ainda não é estável e muda toda a API.
     "apscheduler>=3.11,<4",
     "botcity-framework-web>=1.1.1",
@@ -61,3 +62,23 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
+
+# As migrations do banco. O programa as aplica sozinho ao subir (app/banco.py);
+# esta seção é para a linha de comando do Alembic, no desenvolvimento:
+#   uv run alembic revision --autogenerate -m "o que mudou"
+[tool.alembic]
+script_location = "%(here)s/app/migracoes"
+prepend_sys_path = ["."] # para o env.py importar o app
+
+# A migration gerada já sai no estilo do projeto.
+[[tool.alembic.post_write_hooks]]
+name = "ruff_format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_check"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
