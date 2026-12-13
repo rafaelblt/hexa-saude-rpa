@@ -1,7 +1,7 @@
 """O modelo de dados das execuções, como no enunciado, e a conexão com o banco.
 
 Entidades, atributos e enumerações em PascalCase, com as chaves no formato ID +
-Entidade. O mesmo código serve ao SQLite e ao PostgreSQL: só muda a DATABASE_URL.
+Entidade. O banco é o PostgreSQL da DATABASE_URL.
 """
 
 import logging
@@ -58,8 +58,9 @@ class StatusItem(StrEnum):
 class DataHoraUTC(TypeDecorator):
     """Data e hora guardadas em UTC, e lidas de volta já com o fuso UTC.
 
-    O SQLite não guarda o fuso: sem isto, a hora voltaria sem ele. É a receita da
-    documentação do SQLAlchemy, e recusa a data sem fuso em vez de adivinhá-lo.
+    A coluna é um timestamp sem fuso (timestamp without time zone): sem isto, a
+    hora voltaria sem ele. É a receita da documentação do SQLAlchemy, e recusa a
+    data sem fuso em vez de adivinhá-lo.
     """
 
     impl = DateTime
@@ -77,14 +78,15 @@ class DataHoraUTC(TypeDecorator):
 
 
 def _enum(classe: type[StrEnum]) -> Enum:
-    # Texto comum, e não um tipo ENUM do PostgreSQL: igual nos dois bancos.
+    # Texto, e não um tipo ENUM do PostgreSQL: mudar um ENUM pede um ALTER TYPE nas
+    # migrations, e o texto basta, porque só o programa grava nessas colunas.
     return Enum(classe, native_enum=False)
 
 
 class Base(DeclarativeBase):
-    # Um nome previsível para cada constraint, igual no SQLite e no PostgreSQL: uma
-    # migration precisa do nome para apagar ou trocar uma delas. É a convenção
-    # sugerida pela documentação do SQLAlchemy e do Alembic.
+    # Um nome previsível para cada constraint: uma migration precisa do nome para
+    # apagar ou trocar uma delas. É a convenção sugerida pela documentação do
+    # SQLAlchemy e do Alembic.
     metadata = MetaData(
         naming_convention={
             "ix": "ix_%(column_0_label)s",
@@ -126,7 +128,6 @@ Index(
     "UmaExecucaoEmAndamento",
     Execucao.Status,
     unique=True,
-    sqlite_where=_em_andamento,
     postgresql_where=_em_andamento,
 )
 

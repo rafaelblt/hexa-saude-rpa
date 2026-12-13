@@ -342,16 +342,16 @@ ganhou:
   execuções `EM_ANDAMENTO`. É ele que garante uma execução por vez (ver
   [Premissas](#premissas)).
 - **Datas e horas em UTC.** A API as devolve com o `Z` no fim.
-- **Enumerações como texto,** e não como o tipo `ENUM` do PostgreSQL, para o
-  banco ser igual no SQLite e no PostgreSQL.
+- **Enumerações como texto,** e não como o tipo `ENUM` do PostgreSQL: mudar um
+  `ENUM` pede um `ALTER TYPE` nas migrations, e o texto basta, porque só o
+  programa grava nessas colunas.
 
 A estrutura nasce das migrations do Alembic, em `app/migracoes/versions/`, que o
 programa aplica sozinho toda vez que sobe. Num banco vazio, elas criam tudo; num
 banco de uma versão anterior, só o que falta, sem perder as execuções. O Alembic
 anota a versão do banco na tabela `alembic_version`, e cada migration aplicada
 vira o evento `BancoMigrado` no log. As constraints têm nomes previsíveis, como
-`pk_Execucao`, iguais no SQLite e no PostgreSQL, para uma migration futura poder
-apagá-las ou trocá-las.
+`pk_Execucao`, para uma migration futura poder apagá-las ou trocá-las.
 
 Para mudar o modelo, com o banco da `DATABASE_URL` já na última versão:
 
@@ -433,7 +433,7 @@ As bibliotecas, além da stack pedida:
 | --- | --- |
 | `httpx` | O cliente da API da fila, com tempo máximo de resposta. |
 | `pydantic-settings` | A configuração pelo ambiente e pelo `.env`, validada ao subir. |
-| `SQLAlchemy` 2 | O banco, com o mesmo código para SQLite e PostgreSQL. |
+| `SQLAlchemy` 2 | O modelo de dados e o acesso ao banco. |
 | `alembic` | As migrations do banco. |
 | `psycopg` | O driver do PostgreSQL. |
 | `uvicorn` | O servidor da API. |

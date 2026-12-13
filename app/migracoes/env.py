@@ -35,10 +35,6 @@ opcoes = dict(
     # O modelo, para o --autogenerate comparar com o banco.
     target_metadata=Base.metadata,
     render_item=tipo_do_banco,
-    # O SQLite quase não altera uma tabela que existe: nas mudanças, o Alembic
-    # cria a tabela nova, copia as linhas e troca as duas. No PostgreSQL, faz o
-    # ALTER TABLE de sempre.
-    render_as_batch=True,
 )
 
 
@@ -49,8 +45,8 @@ def migrar(conexao: Connection) -> None:
 
 
 def url_do_banco() -> str:
-    # Um teste pode passar a URL; a linha de comando usa a do programa.
-    return config.attributes.get("url") or Configuracao().database_url
+    # A da configuração, como na API e na linha de comando do programa.
+    return Configuracao().database_url
 
 
 if "connection" in config.attributes:  # pelo abrir_banco
