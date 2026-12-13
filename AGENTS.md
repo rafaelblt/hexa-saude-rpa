@@ -7,8 +7,10 @@ de Desenvolvedor RPA, com entrega até 2026-12-14.
 
 ## Estado
 
-A API sobe com `uv run uvicorn app.servidor:criar_app --factory`, ou com
-`docker compose up --build`, ao lado do PostgreSQL. Ela dispara o robô e mostra
+A API sobe com `docker compose up --build`, ao lado do PostgreSQL, ou fora do
+Docker com `uv run uvicorn app.servidor:criar_app --factory`, depois de `docker
+compose up -d banco`: as duas usam o PostgreSQL do compose, e a linha de comando
+também. Ela dispara o robô e mostra
 as execuções, as métricas e a saúde (`/saude`, que só consulta o banco e é a
 rota do healthcheck do compose); o agendador sobe junto e roda o robô na hora e
 depois a cada 30 minutos. Antes, a API encerra a execução que ficou presa. A

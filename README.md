@@ -5,7 +5,7 @@ uma clínica fictícia. Ele lê a fila de pacientes numa API, preenche e confirm
 cada agendamento no site, como uma pessoa faria, e só então tira o paciente da
 fila. Uma API em FastAPI aciona o robô e mostra as execuções e as métricas; o
 APScheduler o executa a cada 30 minutos. Cada execução e cada paciente ficam
-registrados no banco, SQLite ou PostgreSQL.
+registrados no PostgreSQL.
 
 | Pedido no enunciado | Onde está |
 | --- | --- |
@@ -51,19 +51,23 @@ as execuções. O primeiro build baixa o Chromium e leva alguns minutos.
   também o banco, as evidências e os logs. O `docker stop` espera até 2
   minutos a execução em andamento terminar.
 
-### Sem Docker
+### A API fora do Docker
 
-Pré-requisitos: Python 3.14, [uv](https://docs.astral.sh/uv/) e Google Chrome.
-O chromedriver certo é baixado pelo Selenium Manager na primeira execução.
+Pré-requisitos: Python 3.14, [uv](https://docs.astral.sh/uv/), Google Chrome e
+Docker com o Compose, só para o PostgreSQL. O chromedriver certo é baixado pelo
+Selenium Manager na primeira execução.
 
 ```sh
 cp .env.example .env                             # e preencha o PROTOCOLO
 uv sync
+docker compose up -d banco                       # só o PostgreSQL, em 127.0.0.1:5433
 uv run uvicorn app.servidor:criar_app --factory  # a API, em http://127.0.0.1:8000/docs
 ```
 
-Assim, as execuções ficam no arquivo SQLite `hexa-saude.db`, as evidências em
-`evidencias/` e os logs em `logs/`, todos fora do Git.
+Assim, as execuções ficam no PostgreSQL do compose, o mesmo banco da API no
+Docker, e as evidências em `evidencias/` e os logs em `logs/`, fora do Git. O
+banco publica a porta 5433, e não a 5432, para não brigar com um PostgreSQL que
+já rode na máquina.
 
 ### Configuração
 
@@ -80,7 +84,7 @@ Tudo vem de variáveis de ambiente ou do `.env`, que fica fora do Git. O
 | `INTERVALO_MINUTOS` | `30` | De quantos em quantos minutos o agendador roda o robô. |
 | `PASTA_EVIDENCIAS` | `evidencias` | Onde ficam o print e o HTML da página de cada paciente que falha. |
 | `PASTA_LOGS` | `logs` | Onde fica o log de cada execução, em JSON. |
-| `DATABASE_URL` | `sqlite:///hexa-saude.db` | O banco. O mesmo código serve ao PostgreSQL: `postgresql+psycopg://usuario:senha@servidor:5432/banco`. |
+| `DATABASE_URL` | `postgresql+psycopg://hexa:hexa@127.0.0.1:5433/hexa` | O PostgreSQL. O padrão é o do compose, publicado nesta máquina; no container, a API usa o mesmo banco pela rede do compose. |
 | `CHROME_BIN`, `CHROMEDRIVER` | (vazios) | Opcionais: outro Chrome e outro chromedriver. O Docker os usa para o Chromium. |
 
 A `URL_PLATAFORMA` e o `PROTOCOLO` não podem ficar vazios, a `ESPERA_SEGUNDOS`
@@ -190,7 +194,7 @@ comando mostra as opções dele.
 
 | Comando | O que faz |
 | --- | --- |
-| `api [--porta N] [--host H]` | Sobe a API e o agendador, o mesmo que o `uvicorn` de "Sem Docker", até o Ctrl+C. |
+| `api [--porta N] [--host H]` | Sobe a API e o agendador, o mesmo que o `uvicorn` de "A API fora do Docker", até o Ctrl+C. |
 | `executar [--janela]` | Uma execução de verdade: agenda os pendentes e os tira da fila. Com `--janela`, o Chrome abre com janela, para acompanhar o robô. |
 | `fila [--todos]` | Os pacientes pendentes na fila; com `--todos`, também os que já saíram. |
 | `resetar [--manter-agendamentos]` | Devolve os pacientes à fila, para testar de novo. A plataforma apaga junto as consultas agendadas do protocolo; com `--manter-agendamentos`, elas ficam, e a próxima execução marca os pacientes como `IGNORADO`. Pede confirmação (`-s` não pede). |
@@ -444,7 +448,8 @@ As bibliotecas, além da stack pedida:
   do Debian, na mesma versão. O `.dockerignore` deixa entrar só o código e as
   dependências: o `.env`, com o protocolo, nunca vai para a imagem.
 - **PostgreSQL 19,** que a API espera ficar pronto antes de subir. Usuário e
-  senha são só deste banco, que não sai da rede do compose.
+  senha são só deste banco, que só atende nesta máquina, em `127.0.0.1:5433`:
+  é por ali que a API e a linha de comando fora do Docker usam o mesmo banco.
 - **Parada em ordem:** o `tini` repassa o sinal de parada à API e recolhe os
   processos que o Chromium deixa. A API espera a execução em andamento, e o
   compose dá a ela até 2 minutos.
@@ -587,8 +592,8 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
   comando, com uma mensagem. Os três dizem qual execução está rodando: a API
   e o job no `IDExecucaoEmAndamento`, a linha de comando no texto. A recusada
   não vira registro em `Execucao`: o enunciado não tem um status para ela, e
-  registrá-la como `FALHA` distorceria as métricas. No PostgreSQL, a recusada
-  gasta um número da sequência, e o `IDExecucao` pula um; no SQLite, não.
+  registrá-la como `FALHA` distorceria as métricas. Mas a recusada gasta um
+  número da sequência do PostgreSQL, e o `IDExecucao` pula um.
 - **Taxa de sucesso:** é o percentual de sucesso entre os pacientes que o robô
   tentou agendar, somando todas as execuções. Os `IGNORADO` ficam fora da
   conta, porque já estavam agendados e não são acerto nem erro do robô; o
@@ -615,13 +620,16 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
 - **Duração da execução presa:** fica vazia. Não se sabe quando o processo
   parou, e o tempo até o encerramento, que pode ser de dias, distorceria a
   duração média.
-- **Quem roda o robô é a API.** A linha de comando é para o desenvolvimento e
-  não deve rodar o robô enquanto a API está no ar. A trava de uma execução por
-  vez vale dentro de um banco, e o `executar` sem Docker grava no SQLite, enquanto
-  a API do compose grava no PostgreSQL: os dois robôs rodariam juntos na mesma
-  fila. Não duplicariam consultas, porque cada um confere a tabela antes de
-  agendar e a plataforma recusa o mesmo médico no mesmo horário, mas um deles
-  poderia registrar falhas que não são do robô. Na linha de comando, o
+- **Quem roda o robô é a API.** A linha de comando é para o desenvolvimento.
+  Ela usa o mesmo banco que a API, dentro ou fora do Docker, e a trava de uma
+  execução por vez vale entre as duas: o `executar` é recusado enquanto a API
+  roda uma execução, e a API recusa a dela enquanto o `executar` roda. Só não
+  se deve subir a API no meio de um `executar`: ao subir, ela encerra como presa
+  a execução em andamento, sem saber que há um robô rodando, e os dois robôs
+  ficariam juntos na mesma fila. Não duplicariam consultas, porque cada um
+  confere a tabela antes de agendar e a plataforma recusa o mesmo médico no
+  mesmo horário, mas um deles poderia registrar falhas que não são do robô. Na
+  linha de comando, o
   `python -m app destravar` encerra a execução presa à mão. Ele pergunta antes,
   porque só quem opera sabe se ainda há um robô rodando, e não mexe na execução
   se ela terminar enquanto a pergunta está na tela.

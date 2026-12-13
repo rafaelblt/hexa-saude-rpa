@@ -21,7 +21,8 @@ class Configuracao(BaseSettings):
     intervalo_minutos: int = Field(default=30, ge=1)  # entre as execuções agendadas
     pasta_evidencias: Path = Path("evidencias")
     pasta_logs: Path = Path("logs")
-    database_url: str = "sqlite:///hexa-saude.db"
+    # O PostgreSQL do compose, publicado nesta máquina (docker compose up -d banco).
+    database_url: str = "postgresql+psycopg://hexa:hexa@127.0.0.1:5433/hexa"
     chrome_bin: str | None = None
     chromedriver: str | None = None
 

@@ -47,7 +47,12 @@ services:
 
   banco:
     image: postgres:19-alpine
-    # Usuário e senha só deste banco, que não sai da rede do compose.
+    # Só nesta máquina, para a API e a linha de comando fora do Docker usarem o
+    # mesmo banco que a API do compose. Na porta 5433, e não na 5432, para não
+    # brigar com um PostgreSQL que já rode na máquina.
+    ports:
+      - "127.0.0.1:5433:5432"
+    # Usuário e senha só deste banco, que só atende nesta máquina.
     environment:
       POSTGRES_USER: hexa
       POSTGRES_PASSWORD: hexa
