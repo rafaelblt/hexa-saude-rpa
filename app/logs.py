@@ -18,6 +18,10 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.erros import primeira_linha
+
+log = logging.getLogger(__name__)
+
 _execucao_atual: ContextVar[int | None] = ContextVar("IDExecucao", default=None)
 _ordem_atual: ContextVar[int | None] = ContextVar("Ordem", default=None)
 
@@ -49,15 +53,7 @@ def log_da_execucao(id_execucao: int, pasta: Path | None = None) -> Iterator[Non
     """Marca os logs como desta execução. Com uma pasta, grava também os eventos
     dela, e só os dela, num arquivo próprio."""
     marca = _execucao_atual.set(id_execucao)
-    arquivo = None
-    if pasta:
-        pasta.mkdir(parents=True, exist_ok=True)
-        arquivo = logging.FileHandler(caminho_do_log(pasta, id_execucao), encoding="utf-8")
-        arquivo.addFilter(_Contexto())
-        # Outras threads, como a da API, continuam registrando logs enquanto o robô roda.
-        arquivo.addFilter(lambda registro: registro.IDExecucao == id_execucao)
-        arquivo.setFormatter(_FormatoJson())
-        logging.getLogger().addHandler(arquivo)
+    arquivo = _abrir_arquivo(pasta, id_execucao) if pasta else None
     try:
         yield
     finally:
@@ -65,6 +61,28 @@ def log_da_execucao(id_execucao: int, pasta: Path | None = None) -> Iterator[Non
             logging.getLogger().removeHandler(arquivo)
             arquivo.close()
         _execucao_atual.reset(marca)
+
+
+def _abrir_arquivo(pasta: Path, id_execucao: int) -> logging.Handler | None:
+    """Liga o arquivo da execução aos logs. Se a pasta ou o arquivo não abrir (sem
+    permissão, disco cheio), avisa e devolve None: os logs seguem só no console, e
+    a execução ainda roda e registra o fim no banco."""
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        arquivo = logging.FileHandler(caminho_do_log(pasta, id_execucao), encoding="utf-8")
+    except OSError as erro:
+        log.warning(
+            "não deu para abrir o arquivo de log, os logs seguem só no console: %s",
+            primeira_linha(str(erro)),
+            extra=evento("ArquivoDeLogNaoAbriu"),
+        )
+        return None
+    arquivo.addFilter(_Contexto())
+    # Outras threads, como a da API, continuam registrando logs enquanto o robô roda.
+    arquivo.addFilter(lambda registro: registro.IDExecucao == id_execucao)
+    arquivo.setFormatter(_FormatoJson())
+    logging.getLogger().addHandler(arquivo)
+    return arquivo
 
 
 @contextmanager

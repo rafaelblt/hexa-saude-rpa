@@ -25,7 +25,7 @@ from app.execucao import (
 )
 from app.fila import FilaIndisponivel, ItemJaRemovido
 from app.logs import caminho_do_log
-from tests.exemplos import item_exemplo
+from tests.exemplos import item_exemplo, pasta_que_nao_abre
 
 
 class FilaFalsa:
@@ -344,6 +344,35 @@ def test_execucao_presa_e_encerrada_com_falha_e_libera_a_proxima(tmp_path):
     # O fim forçado fica no log da própria execução.
     [linha] = caminho_do_log(tmp_path, presa).read_text(encoding="utf-8").splitlines()
     assert json.loads(linha)["Evento"] == "ExecucaoFinalizada"
+
+
+def test_sem_o_arquivo_de_log_a_execucao_ainda_termina_registrada(tmp_path):
+    sessoes = abrir_banco("sqlite://")
+    id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+    eventos = []
+    fila = FilaFalsa([item_exemplo(1)], eventos)
+    robo = RoboFalso(eventos)
+    pasta_logs = pasta_que_nao_abre(tmp_path)
+
+    execucao = rodar_execucao(
+        sessoes, id_execucao, fila, lambda: nullcontext(robo), pasta_logs=pasta_logs
+    )
+
+    assert (execucao.Status, execucao.TotalSucesso) == (StatusExecucao.SUCESSO, 1)
+    assert execucao_em_andamento(sessoes) is None
+
+
+def test_sem_o_arquivo_de_log_a_execucao_presa_ainda_e_encerrada(tmp_path):
+    # Ao subir, a API encerra a presa: se isso falhasse, a API não subiria.
+    sessoes = abrir_banco("sqlite://")
+    presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
+
+    execucao = encerrar_execucao_presa(
+        sessoes, presa, "encerrada à mão", pasta_que_nao_abre(tmp_path)
+    )
+
+    assert execucao.Status == StatusExecucao.FALHA
+    assert execucao_em_andamento(sessoes) is None
 
 
 def test_execucao_que_terminou_nesse_meio_tempo_nao_e_encerrada():

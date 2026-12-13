@@ -7,6 +7,7 @@ import threading
 import pytest
 
 from app.logs import caminho_do_log, evento, log_da_execucao, log_do_paciente
+from tests.exemplos import pasta_que_nao_abre
 
 log = logging.getLogger("app.teste")
 
@@ -78,3 +79,16 @@ def test_a_ordem_sai_junto_com_o_paciente(tmp_path):
         ("dentro do paciente", 3),
         ("fora do paciente", None),
     ]
+
+
+def test_sem_o_arquivo_avisa_e_os_logs_seguem_no_console(tmp_path, caplog):
+    pasta = pasta_que_nao_abre(tmp_path)
+
+    with log_da_execucao(7, pasta):  # não levanta: a execução segue
+        log.info("do robô")
+
+    assert [(r.levelname, getattr(r, "Evento", None)) for r in caplog.records] == [
+        ("WARNING", "ArquivoDeLogNaoAbriu"),
+        ("INFO", None),
+    ]
+    assert not pasta.exists()

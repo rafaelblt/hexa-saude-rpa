@@ -443,10 +443,14 @@ uma linha de JSON por evento:
 Os eventos: `ExecucaoRegistrada` (só no console), `FilaLida`, `PacienteIniciado`,
 `TentativaFalhou`, `AgendadoNaTentativaAnterior`, `JaSaiuDaFila`, `PrintNaoSalvo`,
 `HtmlNaoSalvo`, `PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado`,
-`ExecucaoFinalizada` e `ExecucaoAgendadaIgnorada` (só no console). Todo
-paciente termina num único `PacienteConcluido`, com o `Status`, as
-`Tentativas` e a `DuracaoSegundos`; a falha vem com a `MensagemErro`, o print
-e, se for um erro inesperado, o `Traceback`.
+`ExecucaoFinalizada`, `ExecucaoAgendadaIgnorada` e `ArquivoDeLogNaoAbriu` (os
+dois últimos só no console). Todo paciente termina num único `PacienteConcluido`,
+com o `Status`, as `Tentativas` e a `DuracaoSegundos`; a falha vem com a
+`MensagemErro`, o print e, se for um erro inesperado, o `Traceback`.
+
+Se a pasta ou o arquivo de log não abrir (sem permissão, disco cheio), o
+`ArquivoDeLogNaoAbriu` avisa e a execução segue com os logs só no console: o
+arquivo nunca impede que ela termine registrada no banco.
 
 O JSON está pronto para uma ferramenta de monitoramento. Sem uma, o `jq` já
 responde perguntas como "quais pacientes falharam?":

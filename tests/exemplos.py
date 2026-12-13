@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import date, time
+from pathlib import Path
 
 from app.erros import FalhaDefinitiva
 from app.fila import ItemFila
@@ -18,6 +19,14 @@ def item_exemplo(ordem: int = 1, **mudancas) -> ItemFila:
         tipo_consulta="Retorno",
     )
     return replace(item, **mudancas)
+
+
+def pasta_que_nao_abre(tmp_path: Path) -> Path:
+    """Uma pasta que não dá para criar, porque no caminho dela há um arquivo. Faz as
+    vezes de uma pasta sem permissão ou de um disco cheio, mesmo rodando como root."""
+    arquivo = tmp_path / "um-arquivo"
+    arquivo.write_text("")
+    return arquivo / "logs"
 
 
 class FilaFalsa:
