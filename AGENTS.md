@@ -51,7 +51,8 @@ técnicas e as premissas.
   réplica local da plataforma, em `tests/replica/`.
 - `Dockerfile` e `compose.yaml`: a API com o Chromium e o PostgreSQL. O
   `.dockerignore` deixa na imagem só o código e as dependências, nunca o `.env`.
-- `.github/workflows/ci.yml`: o CI, que roda as mesmas checagens a cada push.
+- `.github/workflows/ci.yml`: o CI, que roda as mesmas checagens a cada push e,
+  num job à parte, sobe o compose e confere o `/saude`.
 
 ## Checagens
 

@@ -13,7 +13,7 @@ registrados no banco, SQLite ou PostgreSQL.
 | RF02: API de orquestração | `app/api.py`, com o Swagger em `/docs` |
 | RF03: execução a cada 30 minutos | `app/agendador.py`; uma execução por vez, garantida pelo banco |
 | RF04: registro das execuções | `app/banco.py`, com o modelo de dados do enunciado |
-| D1: Docker com o navegador | `Dockerfile` e `compose.yaml`, com o Chromium headless no container |
+| D1: Docker com o navegador | `Dockerfile` e `compose.yaml`, com o Chromium headless no container; o CI sobe o compose a cada push |
 | D2: PostgreSQL no Docker | `compose.yaml`, com o PostgreSQL 19 |
 | D3: evidências e retentativa | o print da tela e o HTML da página de cada paciente que falha; `TENTATIVAS` por paciente |
 | D4: testes automatizados | `tests/`: com dublês, sem navegador nem rede, e o robô no Chrome contra uma réplica local da plataforma; o CI repete a cada push |
@@ -504,7 +504,11 @@ Os testes do navegador usam o Chrome instalado. Para ver o robô na réplica,
 com a janela aberta: `HEADLESS=false uv run pytest -m navegador`.
 
 O CI, no GitHub Actions, roda as mesmas checagens a cada push, com os testes do
-navegador num passo à parte, no Chrome do runner.
+navegador num passo à parte, no Chrome do runner. Num job à parte, sobe o
+`docker compose` e confere o `/saude`: a imagem se constrói, e a API sobe ao
+lado do PostgreSQL e aplica as migrations nele. Lá, a URL da plataforma é uma
+porta fechada e o protocolo é falso, então a execução que o agendador roda ao
+subir termina em `FALHA`, sem conseguir ler a fila.
 
 ## Premissas
 

@@ -33,3 +33,30 @@ jobs:
       # O robô no Chrome do runner, contra a réplica local da plataforma (tests/replica).
       - name: Testes do robô no navegador
         run: uv run pytest -m navegador
+
+  # O D1 e o D2 de ponta a ponta: a imagem com o Chromium se constrói, a API sobe
+  # ao lado do PostgreSQL, aplica as migrations e responde ao /saude.
+  docker:
+    name: Docker com o PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Todo comando do compose lê estas duas variáveis. A plataforma real nunca é
+    # chamada no CI: a URL é uma porta fechada do próprio container, e o protocolo
+    # é falso. A execução que o agendador roda ao subir termina em FALHA, sem
+    # conseguir ler a fila, e o navegador nem abre.
+    env:
+      URL_PLATAFORMA: http://127.0.0.1:9
+      PROTOCOLO: 00000000-0000-0000-0000-000000000000
+    steps:
+      - uses: actions/checkout@v7
+
+      # O --wait só volta quando o healthcheck da API, que chama o /saude, passa.
+      - name: Sobe a API e o PostgreSQL
+        run: docker compose up --build --wait
+
+      - name: Confere a saúde da API
+        run: curl -fsS http://127.0.0.1:8000/saude
+
+      - name: Mostra os logs da API
+        if: always()
+        run: docker compose logs api
