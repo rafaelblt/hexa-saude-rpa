@@ -16,7 +16,7 @@ registrados no banco, SQLite ou PostgreSQL.
 | D1: Docker com o navegador | `Dockerfile` e `compose.yaml`, com o Chromium headless no container; o CI sobe o compose a cada push |
 | D2: PostgreSQL no Docker | `compose.yaml`, com o PostgreSQL 19 |
 | D3: evidências e retentativa | o print da tela e o HTML da página de cada paciente que falha; `TENTATIVAS` por paciente |
-| D4: testes automatizados | `tests/`: com dublês, sem navegador nem rede, e o robô no Chrome contra uma réplica local da plataforma; o CI repete a cada push |
+| D4: testes automatizados | `tests/`: com dublês, sem navegador nem rede, e o robô no Chrome contra uma réplica local da plataforma, todos num PostgreSQL descartável; o CI repete a cada push |
 
 ## Como rodar
 
@@ -436,6 +436,7 @@ As bibliotecas, além da stack pedida:
 | `setuptools` | O substituto do `distutils` que o BotCity ainda importa. |
 | `pytest`, `ruff`, `import-linter` | Só no desenvolvimento: os testes, o estilo e as regras de arquitetura. |
 | `httpx2` | Só nos testes: o cliente que o `TestClient` do FastAPI pede no lugar do `httpx`; sem ele, os testes mostram um aviso de depreciação. |
+| `testcontainers` | Só nos testes: sobe o PostgreSQL dos testes num container descartável. |
 
 ### Docker
 
@@ -509,9 +510,9 @@ Há dois tipos de teste, e nenhum chama a plataforma real.
 - **Com dublês, sem navegador nem rede.** A fila e o robô são trocados por
   versões falsas. Cobrem o caminho de cada paciente (sucesso, `IGNORADO`, falhas
   passageiras e definitivas, novas tentativas), o cliente da fila com cada tipo
-  de resposta da API, o banco e a trava de uma execução por vez, as migrations
-  (o banco migrado igual ao modelo, e o índice parcial no SQL do PostgreSQL), a
-  API, o agendador, a subida do servidor, os logs e a linha de comando.
+  de resposta da API, o banco, a trava de uma execução por vez e a conexão que o
+  banco derruba, as migrations (o banco migrado igual ao modelo), a API, o
+  agendador, a subida do servidor, os logs e a linha de comando.
 - **O robô no Chrome, contra uma réplica local da plataforma**
   (`tests/test_robo_na_replica.py`, com a marca `navegador`). A réplica, em
   `tests/replica/`, é um servidor em memória com só o que o robô usa: a página
@@ -529,19 +530,38 @@ A réplica segue o que a plataforma mostra (ids, mensagens e regras), mas prova
 o robô contra o que se sabe da página: se a plataforma mudar, só uma execução
 de verdade percebe.
 
+**O banco dos testes é um PostgreSQL de verdade,** na mesma imagem do compose, e
+não uma imitação: a trava de uma execução por vez, a sequência do `IDExecucao`,
+as datas e a reconexão se comportam como no banco que roda a API. O
+`tests/conftest.py` sobe o container com o
+[testcontainers](https://testcontainers-python.readthedocs.io/) na primeira vez
+que um teste pede o banco, aplica as migrations uma vez e o apaga no fim, mesmo
+que o pytest seja interrompido. Por isso os testes precisam do Docker.
+
+- **Cada teste começa com as tabelas vazias:** antes dele, um `TRUNCATE` as
+  esvazia e faz o `IDExecucao` recomeçar do 1. É bem mais rápido que criar um
+  banco a cada teste.
+- **Sem desfazer o teste com um rollback,** que seria ainda mais rápido: o
+  código testado abre as próprias sessões e grava, a API e o agendador rodam
+  em outras threads, e a trava de uma execução por vez só aparece entre duas
+  conexões. O rollback esconderia justamente o que se quer testar.
+- **Os testes das migrations,** que precisam de um banco sem nenhuma tabela,
+  ganham um banco à parte no mesmo servidor, apagado no fim.
+
 ```sh
 uv run ruff check .              # estilo e erros comuns
 uv run ruff format --check .     # formatação
 uv run lint-imports              # regras de arquitetura
 uv run pytest                    # todos os testes; os do navegador levam cerca de 45 s
-uv run pytest -m "not navegador" # só os com dublês, em segundos
+uv run pytest -m "not navegador" # só os com dublês, em cerca de 10 s
 ```
 
 Os testes do navegador usam o Chrome instalado. Para ver o robô na réplica,
 com a janela aberta: `HEADLESS=false uv run pytest -m navegador`.
 
-O CI, no GitHub Actions, roda as mesmas checagens a cada push, com os testes do
-navegador num passo à parte, no Chrome do runner. Num job à parte, sobe o
+O CI, no GitHub Actions, roda as mesmas checagens a cada push. Os testes sobem o
+PostgreSQL no Docker do runner, como numa máquina de desenvolvimento, e os do
+navegador rodam num passo à parte, no Chrome do runner. Num job à parte, sobe o
 `docker compose` e confere o `/saude`: a imagem se constrói, e a API sobe ao
 lado do PostgreSQL e aplica as migrations nele. Lá, a URL da plataforma é uma
 porta fechada e o protocolo é falso, então a execução que o agendador roda ao

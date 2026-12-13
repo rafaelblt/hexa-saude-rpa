@@ -3,20 +3,21 @@ from contextlib import nullcontext
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from app.banco import OrigemExecucao, abrir_banco
+from app.banco import Execucao, OrigemExecucao
 from app.execucao import execucao_em_andamento, iniciar_execucao, rodar_execucao
 from app.servidor import criar_app
 from tests.exemplos import FilaFalsa, RoboFalso
 
 
 @pytest.fixture
-def ambiente(monkeypatch, tmp_path):
+def ambiente(monkeypatch, tmp_path, url_banco):
     """A configuração pelo ambiente, longe de um .env de verdade."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("URL_PLATAFORMA", "https://plataforma.teste")
     monkeypatch.setenv("PROTOCOLO", "00000000-0000-0000-0000-000000000000")
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'teste.db'}")
+    monkeypatch.setenv("DATABASE_URL", url_banco)
     return tmp_path
 
 
@@ -42,7 +43,7 @@ def plataforma(monkeypatch):
     return falsa
 
 
-def test_ao_subir_a_api_roda_o_robo_e_marca_a_proxima_execucao(ambiente, plataforma):
+def test_ao_subir_a_api_roda_o_robo_e_marca_a_proxima_execucao(ambiente, plataforma, sessoes):
     with TestClient(criar_app()) as cliente:
         assert plataforma.terminou.wait(timeout=5)
         execucoes = cliente.get("/execucoes").json()
@@ -50,12 +51,13 @@ def test_ao_subir_a_api_roda_o_robo_e_marca_a_proxima_execucao(ambiente, platafo
 
     assert [(e["Origem"], e["Status"]) for e in execucoes] == [("AGENDADA", "SUCESSO")]
     assert metricas["ProximaExecucao"] is not None
-    assert (ambiente / "teste.db").exists()  # o banco da configuração
+    # O banco é o da DATABASE_URL: a execução agendada ficou nele.
+    with sessoes() as sessao:
+        assert sessao.scalars(select(Execucao.Origem)).all() == [OrigemExecucao.AGENDADA]
 
 
-def test_ao_subir_encerra_a_execucao_presa_antes_de_rodar_o_robo(ambiente, plataforma):
+def test_ao_subir_encerra_a_execucao_presa_antes_de_rodar_o_robo(ambiente, plataforma, sessoes):
     # Uma execução que ficou EM_ANDAMENTO: a API anterior parou no meio dela.
-    sessoes = abrir_banco(f"sqlite:///{ambiente / 'teste.db'}")
     presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
 
     with TestClient(criar_app()) as cliente:

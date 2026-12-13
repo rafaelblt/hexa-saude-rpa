@@ -7,16 +7,9 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from app.api import criar_api
-from app.banco import Execucao, OrigemExecucao, StatusExecucao, abrir_banco
+from app.banco import Execucao, OrigemExecucao, StatusExecucao
 from app.execucao import iniciar_execucao, rodar_execucao
 from tests.exemplos import FilaFalsa, RoboFalso, item_exemplo
-
-
-@pytest.fixture
-def sessoes(tmp_path):
-    # Um arquivo, e não o SQLite em memória: a API atende em outras threads, e no
-    # SQLite em memória cada thread veria um banco diferente.
-    return abrir_banco(f"sqlite:///{tmp_path / 'teste.db'}")
 
 
 class RodarFalso:
@@ -366,14 +359,16 @@ def test_saude_ok_quando_o_banco_responde(cliente, rodar):
     assert rodar.chamadas == []  # não toca o robô
 
 
-def test_saude_503_quando_o_banco_nao_responde(tmp_path, rodar):
-    # Um SQLite numa pasta que não existe: a conexão falha, como com o banco fora do ar.
-    sem_banco = sessionmaker(create_engine(f"sqlite:///{tmp_path / 'nao-existe' / 'teste.db'}"))
+def test_saude_503_quando_o_banco_nao_responde(rodar):
+    # Uma porta onde nenhum banco atende: a conexão é recusada, como com o banco fora
+    # do ar.
+    sem_banco = sessionmaker(create_engine("postgresql+psycopg://hexa@127.0.0.1:9/hexa"))
     cliente = TestClient(criar_api(sem_banco, rodar))
 
     resposta = cliente.get("/saude")
 
     assert resposta.status_code == 503
     assert resposta.json() == {
-        "Mensagem": "O banco não respondeu: (sqlite3.OperationalError) unable to open database file"
+        "Mensagem": "O banco não respondeu: (psycopg.OperationalError) connection failed: "
+        'connection to server at "127.0.0.1", port 9 failed: Connection refused'
     }

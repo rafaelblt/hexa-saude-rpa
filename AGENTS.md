@@ -48,7 +48,9 @@ técnicas e as premissas.
   de cada execução.
 - `tests/`: os testes. Quase todos usam dublês, sem navegador nem rede. Os de
   `tests/test_robo_na_replica.py` (marca `navegador`) abrem o Chrome contra a
-  réplica local da plataforma, em `tests/replica/`.
+  réplica local da plataforma, em `tests/replica/`. Todos gravam num PostgreSQL
+  de verdade, que o `tests/conftest.py` sobe com o testcontainers: uma vez por
+  sessão do pytest, com as tabelas vazias a cada teste.
 - `Dockerfile` e `compose.yaml`: a API com o Chromium e o PostgreSQL. O
   `.dockerignore` deixa na imagem só o código e as dependências, nunca o `.env`.
 - `.github/workflows/ci.yml`: o CI, que roda as mesmas checagens a cada push e,
@@ -56,7 +58,8 @@ técnicas e as premissas.
 
 ## Checagens
 
-Rode antes de cada commit; o CI repete as mesmas.
+Rode antes de cada commit; o CI repete as mesmas. Os testes precisam do Docker,
+para o PostgreSQL.
 
 ```sh
 uv run ruff check .          # estilo e erros comuns

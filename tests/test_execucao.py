@@ -11,7 +11,6 @@ from app.banco import (
     OrigemExecucao,
     StatusExecucao,
     StatusItem,
-    abrir_banco,
 )
 from app.erros import FalhaDefinitiva, FalhaPassageira
 from app.execucao import (
@@ -85,29 +84,28 @@ class RoboQueConfirmaEDemora(RoboFalso):
         raise FalhaPassageira("a página não recarregou depois de confirmar")
 
 
-def rodar(fila, robo, tentativas=1, abrir_robo=None) -> Execucao:
-    """Uma execução completa num banco em memória, que nasce vazio."""
-    sessoes = abrir_banco("sqlite://")
+def rodar(sessoes, fila, robo, tentativas=1, abrir_robo=None) -> Execucao:
+    """Uma execução completa, registrada no banco dos testes."""
     id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
     abrir_robo = abrir_robo or (lambda: nullcontext(robo))
     return rodar_execucao(sessoes, id_execucao, fila, abrir_robo, tentativas)
 
 
-def executar(fila, robo, tentativas=1) -> list[ResultadoItem]:
+def executar(sessoes, fila, robo, tentativas=1) -> list[ResultadoItem]:
     """Roda a execução e devolve os pacientes como ficaram gravados no banco."""
     return [
         ResultadoItem(
             i.Ordem, i.Paciente, i.Status, i.Tentativas, i.MensagemErro, i.EvidenciaCaminho
         )
-        for i in rodar(fila, robo, tentativas).Itens
+        for i in rodar(sessoes, fila, robo, tentativas).Itens
     ]
 
 
-def test_agenda_cada_paciente_e_so_depois_tira_da_fila():
+def test_agenda_cada_paciente_e_so_depois_tira_da_fila(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
 
-    resultados = executar(fila, RoboFalso(eventos))
+    resultados = executar(sessoes, fila, RoboFalso(eventos))
 
     assert eventos == ["agendou 1", "removeu 1", "agendou 2", "removeu 2"]
     assert resultados == [
@@ -116,22 +114,22 @@ def test_agenda_cada_paciente_e_so_depois_tira_da_fila():
     ]
 
 
-def test_consulta_ja_agendada_nao_e_agendada_de_novo_e_sai_da_fila():
+def test_consulta_ja_agendada_nao_e_agendada_de_novo_e_sai_da_fila(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1)], eventos)
 
-    [resultado] = executar(fila, RoboFalso(eventos, ja_agendados={1}))
+    [resultado] = executar(sessoes, fila, RoboFalso(eventos, ja_agendados={1}))
 
     assert eventos == ["removeu 1"]
     assert resultado.status == StatusItem.IGNORADO
 
 
-def test_falha_definitiva_nao_tenta_de_novo_e_salva_o_print():
+def test_falha_definitiva_nao_tenta_de_novo_e_salva_o_print(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
     robo = RoboFalso(eventos, erros={1: [FalhaDefinitiva("o médico já tem consulta")]})
 
-    resultados = executar(fila, robo, tentativas=3)
+    resultados = executar(sessoes, fila, robo, tentativas=3)
 
     assert eventos == ["print ordem-1", "agendou 2", "removeu 2"]
     assert resultados[0] == ResultadoItem(
@@ -145,23 +143,23 @@ def test_falha_definitiva_nao_tenta_de_novo_e_salva_o_print():
     assert resultados[1].status == StatusItem.SUCESSO
 
 
-def test_falha_passageira_ganha_nova_tentativa():
+def test_falha_passageira_ganha_nova_tentativa(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1)], eventos)
     robo = RoboFalso(eventos, erros={1: [FalhaPassageira("a página demorou")]})
 
-    [resultado] = executar(fila, robo, tentativas=3)
+    [resultado] = executar(sessoes, fila, robo, tentativas=3)
 
     assert eventos == ["agendou 1", "removeu 1"]
     assert resultado == ResultadoItem(1, "Paciente 1", StatusItem.SUCESSO, tentativas=2)
 
 
-def test_falha_passageira_em_todas_as_tentativas_vira_falha():
+def test_falha_passageira_em_todas_as_tentativas_vira_falha(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1)], eventos)
     robo = RoboFalso(eventos, erros={1: [FalhaPassageira("a página demorou")] * 3})
 
-    [resultado] = executar(fila, robo, tentativas=3)
+    [resultado] = executar(sessoes, fila, robo, tentativas=3)
 
     assert eventos == ["print ordem-1"]
     assert resultado.status == StatusItem.FALHA
@@ -169,67 +167,67 @@ def test_falha_passageira_em_todas_as_tentativas_vira_falha():
     assert resultado.mensagem == "a página demorou"
 
 
-def test_erro_inesperado_nao_tenta_de_novo_nem_interrompe_os_outros():
+def test_erro_inesperado_nao_tenta_de_novo_nem_interrompe_os_outros(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
     robo = RoboFalso(eventos, erros={1: [KeyError("defeito")]})
 
-    resultados = executar(fila, robo, tentativas=3)
+    resultados = executar(sessoes, fila, robo, tentativas=3)
 
     assert eventos == ["print ordem-1", "agendou 2", "removeu 2"]
     assert (resultados[0].status, resultados[0].tentativas) == (StatusItem.FALHA, 1)
     assert resultados[1].status == StatusItem.SUCESSO
 
 
-def test_confirmacao_que_gravou_e_demorou_nao_agenda_de_novo_e_conta_como_sucesso():
+def test_confirmacao_que_gravou_e_demorou_nao_agenda_de_novo_e_conta_como_sucesso(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1)], eventos)
 
-    [resultado] = executar(fila, RoboQueConfirmaEDemora(eventos), tentativas=3)
+    [resultado] = executar(sessoes, fila, RoboQueConfirmaEDemora(eventos), tentativas=3)
 
     # A segunda tentativa acha a consulta na tabela e só tira o paciente da fila.
     assert eventos == ["agendou 1", "removeu 1"]
     assert resultado == ResultadoItem(1, "Paciente 1", StatusItem.SUCESSO, tentativas=2)
 
 
-def test_a_mensagem_de_erro_guarda_so_a_primeira_linha():
+def test_a_mensagem_de_erro_guarda_so_a_primeira_linha(sessoes):
     # Como o Selenium, que junta à mensagem o stacktrace do navegador.
     erro = RuntimeError("element click intercepted\nStacktrace:\n#0 0x5e95c6291eca <unknown>")
     eventos = []
     robo = RoboFalso(eventos, erros={1: [erro]})
 
-    [resultado] = executar(FilaFalsa([item_exemplo(1)], eventos), robo)
+    [resultado] = executar(sessoes, FilaFalsa([item_exemplo(1)], eventos), robo)
 
     assert resultado.mensagem == "element click intercepted"
 
 
-def test_so_a_falha_inesperada_vai_para_o_log_com_traceback(caplog):
+def test_so_a_falha_inesperada_vai_para_o_log_com_traceback(sessoes, caplog):
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
     robo = RoboFalso(eventos, erros={1: [FalhaDefinitiva("recusou")], 2: [KeyError("defeito")]})
 
-    executar(fila, robo)
+    executar(sessoes, fila, robo)
 
     falhas = [registro for registro in caplog.records if registro.levelname == "ERROR"]
     assert [bool(registro.exc_info) for registro in falhas] == [False, True]
 
 
-def test_item_que_ja_tinha_saido_da_fila_nao_vira_falha():
+def test_item_que_ja_tinha_saido_da_fila_nao_vira_falha(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1)], eventos, ja_removidos={1})
 
-    [resultado] = executar(fila, RoboFalso(eventos))
+    [resultado] = executar(sessoes, fila, RoboFalso(eventos))
 
     assert eventos == ["agendou 1"]
     assert resultado.status == StatusItem.SUCESSO
 
 
-def test_registra_a_execucao_com_a_duracao_e_os_totais():
+def test_registra_a_execucao_com_a_duracao_e_os_totais(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2), item_exemplo(3)], eventos)
     robo = RoboFalso(eventos, ja_agendados={2}, erros={3: [FalhaDefinitiva("recusou")]})
 
-    execucao = rodar(fila, robo)
+    execucao = rodar(sessoes, fila, robo)
 
     assert (execucao.Origem, execucao.Status) == (
         OrigemExecucao.MANUAL,
@@ -243,7 +241,7 @@ def test_registra_a_execucao_com_a_duracao_e_os_totais():
     assert all(item.ProcessadoEm for item in execucao.Itens)
 
 
-def test_fila_vazia_termina_com_sucesso_sem_abrir_o_navegador():
+def test_fila_vazia_termina_com_sucesso_sem_abrir_o_navegador(sessoes):
     eventos = []
 
     @contextmanager
@@ -251,16 +249,16 @@ def test_fila_vazia_termina_com_sucesso_sem_abrir_o_navegador():
         eventos.append("abriu o navegador")
         yield RoboFalso(eventos)
 
-    execucao = rodar(FilaFalsa([], eventos), None, abrir_robo=abrir_robo)
+    execucao = rodar(sessoes, FilaFalsa([], eventos), None, abrir_robo=abrir_robo)
 
     assert eventos == []
     assert (execucao.Status, execucao.TotalItens) == (StatusExecucao.SUCESSO, 0)
 
 
-def test_fila_que_nao_responde_vira_falha_da_execucao():
+def test_fila_que_nao_responde_vira_falha_da_execucao(sessoes):
     fila = FilaFalsa([], [], erro=FilaIndisponivel("a API da fila não respondeu (ConnectTimeout)"))
 
-    execucao = rodar(fila, RoboFalso([]))
+    execucao = rodar(sessoes, fila, RoboFalso([]))
 
     assert execucao.Status == StatusExecucao.FALHA
     assert execucao.MensagemErro == (
@@ -269,22 +267,21 @@ def test_fila_que_nao_responde_vira_falha_da_execucao():
     assert execucao.FinalizadoEm is not None
 
 
-def test_navegador_que_nao_abre_vira_falha_da_execucao():
+def test_navegador_que_nao_abre_vira_falha_da_execucao(sessoes):
     def abrir_robo():
         raise RuntimeError("o chromedriver não foi encontrado")
 
-    execucao = rodar(FilaFalsa([item_exemplo(1)], []), None, abrir_robo=abrir_robo)
+    execucao = rodar(sessoes, FilaFalsa([item_exemplo(1)], []), None, abrir_robo=abrir_robo)
 
     assert execucao.Status == StatusExecucao.FALHA
     assert execucao.MensagemErro == "erro inesperado: o chromedriver não foi encontrado"
     assert execucao.Itens == []
 
 
-def test_interrupcao_fecha_a_execucao_e_mantem_os_pacientes_ja_gravados():
+def test_interrupcao_fecha_a_execucao_e_mantem_os_pacientes_ja_gravados(sessoes):
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
     robo = RoboFalso(eventos, erros={2: [KeyboardInterrupt()]})
-    sessoes = abrir_banco("sqlite://")
     id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
 
     with pytest.raises(KeyboardInterrupt):
@@ -299,8 +296,7 @@ def test_interrupcao_fecha_a_execucao_e_mantem_os_pacientes_ja_gravados():
         assert [item.Ordem for item in execucao.Itens] == [1]
 
 
-def test_uma_execucao_por_vez():
-    sessoes = abrir_banco("sqlite://")
+def test_uma_execucao_por_vez(sessoes):
     primeira = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
 
     with pytest.raises(ExecucaoEmAndamento) as recusa:
@@ -308,12 +304,13 @@ def test_uma_execucao_por_vez():
     assert recusa.value.id_em_andamento == primeira  # a recusa diz qual está rodando
 
     rodar_execucao(sessoes, primeira, FilaFalsa([], []), lambda: nullcontext(RoboFalso([])))
-    assert iniciar_execucao(sessoes, OrigemExecucao.MANUAL) == primeira + 1
+    # A recusada não ficou registrada, mas gastou um número da sequência: o banco o
+    # reservou antes de o índice recusar a linha.
+    assert iniciar_execucao(sessoes, OrigemExecucao.MANUAL) == primeira + 2
 
 
-def test_execucao_presa_e_encerrada_com_falha_e_libera_a_proxima(tmp_path):
+def test_execucao_presa_e_encerrada_com_falha_e_libera_a_proxima(sessoes, tmp_path):
     # O processo morreu (kill -9) depois do primeiro paciente: ficou EM_ANDAMENTO.
-    sessoes = abrir_banco("sqlite://")
     presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
     with sessoes.begin() as sessao:
         sessao.add(
@@ -346,8 +343,7 @@ def test_execucao_presa_e_encerrada_com_falha_e_libera_a_proxima(tmp_path):
     assert json.loads(linha)["Evento"] == "ExecucaoFinalizada"
 
 
-def test_sem_o_arquivo_de_log_a_execucao_ainda_termina_registrada(tmp_path):
-    sessoes = abrir_banco("sqlite://")
+def test_sem_o_arquivo_de_log_a_execucao_ainda_termina_registrada(sessoes, tmp_path):
     id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
     eventos = []
     fila = FilaFalsa([item_exemplo(1)], eventos)
@@ -362,9 +358,8 @@ def test_sem_o_arquivo_de_log_a_execucao_ainda_termina_registrada(tmp_path):
     assert execucao_em_andamento(sessoes) is None
 
 
-def test_sem_o_arquivo_de_log_a_execucao_presa_ainda_e_encerrada(tmp_path):
+def test_sem_o_arquivo_de_log_a_execucao_presa_ainda_e_encerrada(sessoes, tmp_path):
     # Ao subir, a API encerra a presa: se isso falhasse, a API não subiria.
-    sessoes = abrir_banco("sqlite://")
     presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
 
     execucao = encerrar_execucao_presa(
@@ -375,10 +370,9 @@ def test_sem_o_arquivo_de_log_a_execucao_presa_ainda_e_encerrada(tmp_path):
     assert execucao_em_andamento(sessoes) is None
 
 
-def test_execucao_que_terminou_nesse_meio_tempo_nao_e_encerrada():
+def test_execucao_que_terminou_nesse_meio_tempo_nao_e_encerrada(sessoes):
     # Quem ia destravar viu a execução EM_ANDAMENTO, mas o robô ainda rodava e
     # terminou antes: o SUCESSO dele não pode virar FALHA.
-    sessoes = abrir_banco("sqlite://")
     id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
     rodar_execucao(sessoes, id_execucao, FilaFalsa([], []), lambda: nullcontext())
 
@@ -387,13 +381,12 @@ def test_execucao_que_terminou_nesse_meio_tempo_nao_e_encerrada():
         assert sessao.get(Execucao, id_execucao).Status == StatusExecucao.SUCESSO
 
 
-def test_o_log_da_execucao_conta_o_que_aconteceu_com_cada_paciente(tmp_path, caplog):
+def test_o_log_da_execucao_conta_o_que_aconteceu_com_cada_paciente(sessoes, tmp_path, caplog):
     caplog.set_level(logging.INFO)
     eventos = []
     fila = FilaFalsa([item_exemplo(1), item_exemplo(2)], eventos)
     erros = {1: [FalhaPassageira("a página demorou")], 2: [FalhaDefinitiva("recusou")]}
     robo = RoboFalso(eventos, erros=erros)
-    sessoes = abrir_banco("sqlite://")
     id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
 
     rodar_execucao(sessoes, id_execucao, fila, lambda: nullcontext(robo), 3, tmp_path)
@@ -430,8 +423,8 @@ def test_o_log_da_execucao_conta_o_que_aconteceu_com_cada_paciente(tmp_path, cap
     )
 
 
-def test_tentativas_menor_que_1_vira_falha_da_execucao():
-    execucao = rodar(FilaFalsa([], []), RoboFalso([]), tentativas=0)
+def test_tentativas_menor_que_1_vira_falha_da_execucao(sessoes):
+    execucao = rodar(sessoes, FilaFalsa([], []), RoboFalso([]), tentativas=0)
 
     assert execucao.Status == StatusExecucao.FALHA
     assert execucao.MensagemErro == "erro inesperado: tentativas deve ser pelo menos 1"

@@ -39,12 +39,12 @@ def execucao_terminada(sessoes, itens=(), recusar=()) -> int:
 
 
 @pytest.fixture
-def config(monkeypatch, tmp_path):
+def config(monkeypatch, tmp_path, url_banco):
     monkeypatch.chdir(tmp_path)  # longe de um .env de verdade
     return Configuracao(
         url_plataforma="https://plataforma.teste",
         protocolo="00000000-0000-0000-0000-000000000000",
-        database_url=f"sqlite:///{tmp_path / 'teste.db'}",
+        database_url=url_banco,
     )
 
 
@@ -141,8 +141,7 @@ def test_resetar_sem_ninguem_para_responder_nao_mexe_na_fila(monkeypatch):
 # ---------- execucoes ----------
 
 
-def test_lista_as_execucoes_da_mais_nova_para_a_mais_antiga(capsys):
-    sessoes = abrir_banco("sqlite://")
+def test_lista_as_execucoes_da_mais_nova_para_a_mais_antiga(sessoes, capsys):
     terminada = execucao_terminada(sessoes)
     em_andamento = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
 
@@ -155,13 +154,12 @@ def test_lista_as_execucoes_da_mais_nova_para_a_mais_antiga(capsys):
     assert "MANUAL" in segunda and "SUCESSO" in segunda
 
 
-def test_lista_vazia(capsys):
-    assert listar_execucoes(abrir_banco("sqlite://")) == 0
+def test_lista_vazia(sessoes, capsys):
+    assert listar_execucoes(sessoes) == 0
     assert capsys.readouterr().out == "Nenhuma execução registrada.\n"
 
 
-def test_detalha_a_execucao_com_os_pacientes(capsys, tmp_path):
-    sessoes = abrir_banco("sqlite://")
+def test_detalha_a_execucao_com_os_pacientes(sessoes, capsys, tmp_path):
     id_execucao = execucao_terminada(sessoes, [item_exemplo(1), item_exemplo(2)], recusar={2})
 
     assert detalhar_execucao(sessoes, id_execucao, tmp_path) == 0
@@ -175,25 +173,23 @@ def test_detalha_a_execucao_com_os_pacientes(capsys, tmp_path):
     assert f"Log: {tmp_path / f'execucao-{id_execucao}.jsonl'}" in saida
 
 
-def test_execucao_inexistente(capsys, tmp_path):
-    assert detalhar_execucao(abrir_banco("sqlite://"), 99, tmp_path) == 1
+def test_execucao_inexistente(sessoes, capsys, tmp_path):
+    assert detalhar_execucao(sessoes, 99, tmp_path) == 1
     assert "Execução 99 não encontrada." in capsys.readouterr().out
 
 
 # ---------- destravar ----------
 
 
-def test_destravar_sem_execucao_em_andamento_nao_faz_nada(capsys, tmp_path):
-    sessoes = abrir_banco("sqlite://")
+def test_destravar_sem_execucao_em_andamento_nao_faz_nada(sessoes, capsys, tmp_path):
     execucao_terminada(sessoes)
 
     assert destravar(sessoes, tmp_path) == 0
     assert "nada a destravar" in capsys.readouterr().out
 
 
-def test_destravar_confirmado_encerra_a_execucao_presa(monkeypatch, capsys, tmp_path):
+def test_destravar_confirmado_encerra_a_execucao_presa(sessoes, monkeypatch, capsys, tmp_path):
     responder(monkeypatch, "s")
-    sessoes = abrir_banco("sqlite://")
     presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
 
     assert destravar(sessoes, tmp_path) == 0
@@ -205,9 +201,8 @@ def test_destravar_confirmado_encerra_a_execucao_presa(monkeypatch, capsys, tmp_
 
 
 def test_destravar_nao_mexe_na_execucao_que_terminou_durante_a_pergunta(
-    monkeypatch, capsys, tmp_path
+    sessoes, monkeypatch, capsys, tmp_path
 ):
-    sessoes = abrir_banco("sqlite://")
     id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
 
     def robo_termina_e_responde_sim(pergunta):
@@ -223,9 +218,8 @@ def test_destravar_nao_mexe_na_execucao_que_terminou_durante_a_pergunta(
         assert sessao.get(Execucao, id_execucao).Status == StatusExecucao.SUCESSO
 
 
-def test_destravar_sem_confirmacao_mantem_a_execucao(monkeypatch, tmp_path):
+def test_destravar_sem_confirmacao_mantem_a_execucao(sessoes, monkeypatch, tmp_path):
     responder(monkeypatch, "n")
-    sessoes = abrir_banco("sqlite://")
     presa = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
 
     assert destravar(sessoes, tmp_path) == 1
@@ -255,12 +249,17 @@ def test_api_sobe_o_servidor_como_o_uvicorn(monkeypatch):
     assert chamadas == [(criar_app, {"factory": True, "host": "127.0.0.1", "port": 9000})]
 
 
-def test_main_le_a_configuracao_e_abre_o_banco_dela(monkeypatch, capsys, tmp_path):
+def test_main_le_a_configuracao_e_abre_o_banco_dela(
+    monkeypatch, capsys, tmp_path, url_banco, sessoes
+):
     monkeypatch.chdir(tmp_path)  # longe de um .env de verdade
     monkeypatch.setenv("URL_PLATAFORMA", "https://plataforma.teste")
     monkeypatch.setenv("PROTOCOLO", "00000000-0000-0000-0000-000000000000")
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'teste.db'}")
+    monkeypatch.setenv("DATABASE_URL", url_banco)
+    execucao_terminada(sessoes)
 
     assert main(["execucoes"]) == 0
-    assert "Nenhuma execução registrada." in capsys.readouterr().out
-    assert (tmp_path / "teste.db").exists()
+
+    # A lista é a do banco da DATABASE_URL: tem a execução que estava lá.
+    _, linha = capsys.readouterr().out.splitlines()
+    assert "MANUAL" in linha and "SUCESSO" in linha

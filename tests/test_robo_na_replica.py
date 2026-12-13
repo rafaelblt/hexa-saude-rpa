@@ -14,8 +14,9 @@ from urllib.parse import urlparse
 
 import pytest
 from selenium.webdriver.common.by import By
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.banco import Execucao, OrigemExecucao, StatusExecucao, StatusItem, abrir_banco
+from app.banco import Execucao, OrigemExecucao, StatusExecucao, StatusItem
 from app.config import Configuracao
 from app.execucao import iniciar_execucao
 from app.navegador import abrir_navegador
@@ -247,7 +248,7 @@ def test_em_ingles_a_data_vai_pelo_script(navegador_em_ingles, replica, tmp_path
 # ---------- a execução inteira: a fila pela API, o robô no Chrome e o banco ----------
 
 
-def rodar(replica: Replica, tmp_path: Path) -> Execucao:
+def rodar(replica: Replica, tmp_path: Path, sessoes: sessionmaker[Session]) -> Execucao:
     """Uma execução como a da API, com a réplica no lugar da plataforma e duas
     tentativas por paciente, o bastante para as falhas passageiras."""
     config = Configuracao(
@@ -258,7 +259,6 @@ def rodar(replica: Replica, tmp_path: Path) -> Execucao:
         pasta_evidencias=tmp_path / "evidencias",
         pasta_logs=tmp_path / "logs",
     )
-    sessoes = abrir_banco("sqlite://")
     return rodar_na_plataforma(config, sessoes, iniciar_execucao(sessoes, OrigemExecucao.MANUAL))
 
 
@@ -266,10 +266,10 @@ def status_dos_itens(execucao: Execucao) -> dict[int, tuple[StatusItem, int]]:
     return {i.Ordem: (i.Status, i.Tentativas) for i in execucao.Itens}
 
 
-def test_execucao_agenda_a_fila_inteira_e_a_esvazia(replica, tmp_path):
+def test_execucao_agenda_a_fila_inteira_e_a_esvazia(replica, tmp_path, sessoes):
     replica.fila = [item(1), item(2), item(3)]
 
-    execucao = rodar(replica, tmp_path)
+    execucao = rodar(replica, tmp_path, sessoes)
 
     assert execucao.Status == StatusExecucao.SUCESSO
     assert status_dos_itens(execucao) == {o: (StatusItem.SUCESSO, 1) for o in (1, 2, 3)}
@@ -281,12 +281,12 @@ def test_execucao_agenda_a_fila_inteira_e_a_esvazia(replica, tmp_path):
     ]
 
 
-def test_consulta_ja_agendada_vira_ignorado_sem_agendar_de_novo(replica, tmp_path):
+def test_consulta_ja_agendada_vira_ignorado_sem_agendar_de_novo(replica, tmp_path, sessoes):
     # Uma execução anterior agendou o 1 e parou antes de tirá-lo da fila.
     replica.fila = [item(1), item(2)]
     replica.gravar_consulta(item(1))
 
-    execucao = rodar(replica, tmp_path)
+    execucao = rodar(replica, tmp_path, sessoes)
 
     assert execucao.Status == StatusExecucao.SUCESSO
     assert status_dos_itens(execucao) == {
@@ -297,21 +297,21 @@ def test_consulta_ja_agendada_vira_ignorado_sem_agendar_de_novo(replica, tmp_pat
     assert len(replica.consultas) == 2
 
 
-def test_tela_fora_do_ar_ganha_nova_tentativa(replica, tmp_path):
+def test_tela_fora_do_ar_ganha_nova_tentativa(replica, tmp_path, sessoes):
     replica.fila = [item(1)]
     replica.agendamento_fora_do_ar = 1  # a primeira abertura da tela dá 503
 
-    execucao = rodar(replica, tmp_path)
+    execucao = rodar(replica, tmp_path, sessoes)
 
     assert status_dos_itens(execucao) == {1: (StatusItem.SUCESSO, 2)}
     assert len(replica.consultas) == 1
 
 
-def test_recusa_vira_falha_com_o_print_e_o_paciente_fica_na_fila(replica, tmp_path):
+def test_recusa_vira_falha_com_o_print_e_o_paciente_fica_na_fila(replica, tmp_path, sessoes):
     replica.fila = [item(1), item(2)]
     replica.gravar_consulta(item(2, paciente="Quem Chegou Antes"))  # o médico do 2 está ocupado
 
-    execucao = rodar(replica, tmp_path)
+    execucao = rodar(replica, tmp_path, sessoes)
 
     assert execucao.Status == StatusExecucao.SUCESSO_PARCIAL
     assert status_dos_itens(execucao) == {1: (StatusItem.SUCESSO, 1), 2: (StatusItem.FALHA, 1)}
@@ -325,11 +325,11 @@ def test_recusa_vira_falha_com_o_print_e_o_paciente_fica_na_fila(replica, tmp_pa
     assert [pendente.ordem for pendente in replica.pendentes()] == [2]
 
 
-def test_servidor_que_grava_e_responde_erro_resolve_na_nova_tentativa(replica, tmp_path):
+def test_servidor_que_grava_e_responde_erro_resolve_na_nova_tentativa(replica, tmp_path, sessoes):
     replica.fila = [item(1)]
     replica.erro_depois_de_gravar = 1  # grava a consulta e devolve uma página 502
 
-    execucao = rodar(replica, tmp_path)
+    execucao = rodar(replica, tmp_path, sessoes)
 
     # A primeira tentativa não acha a consulta na página de erro; a segunda a acha
     # na tabela e só tira o paciente da fila, sem agendar de novo.
