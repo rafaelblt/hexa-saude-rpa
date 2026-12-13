@@ -291,6 +291,7 @@ def _hora_local(momento: datetime) -> str:
 
 
 def _duracao(execucao: Execucao) -> str:
-    if execucao.DuracaoSegundos is None:  # ainda em andamento
+    # Em andamento, ou encerrada depois que o processo parou: a duração não é conhecida.
+    if execucao.DuracaoSegundos is None:
         return "—"
     return f"{execucao.DuracaoSegundos:.1f} s"

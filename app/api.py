@@ -2,9 +2,9 @@
 
 Os contratos seguem o enunciado, em PascalCase, e os erros vêm como
 {"Mensagem": "..."}, no mesmo formato da API da plataforma; o 422 traz também os
-Erros, um por parâmetro, como o dela. A API não conhece a
-tela: recebe pronta a função que roda uma execução, e por isso é testada com um
-robô falso. Quem monta as peças de verdade é o app/servidor.py.
+Erros, um por parâmetro, como o dela. A API não conhece a tela: recebe pronta a
+função que roda uma execução, e por isso é testada com um robô falso. Quem monta
+as peças de verdade é o app/servidor.py.
 """
 
 from collections.abc import Callable

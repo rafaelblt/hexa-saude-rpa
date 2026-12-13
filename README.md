@@ -559,7 +559,7 @@ que o pytest seja interrompido. Por isso os testes precisam do Docker.
 uv run ruff check .              # estilo e erros comuns
 uv run ruff format --check .     # formatação
 uv run lint-imports              # regras de arquitetura
-uv run pytest                    # todos os testes; os do navegador levam cerca de 45 s
+uv run pytest                    # todos os testes; os do navegador levam cerca de 1 minuto
 uv run pytest -m "not navegador" # só os com dublês, em cerca de 10 s
 ```
 
