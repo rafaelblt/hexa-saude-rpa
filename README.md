@@ -91,7 +91,7 @@ da API da plataforma.
 
 | Rota | O que faz |
 | --- | --- |
-| `POST /execucoes` | Dispara uma execução, com Origem `MANUAL`, e responde na hora com 202 e o `IDExecucao`; o robô roda em seguida, numa thread. 409 se já houver uma execução em andamento. |
+| `POST /execucoes` | Dispara uma execução, com Origem `MANUAL`, e responde na hora com 202 e o `IDExecucao`; o robô roda em seguida, numa thread. 409 se já houver uma execução em andamento, com o `IDExecucaoEmAndamento` dela. |
 | `GET /execucoes` | O histórico, da execução mais nova para a mais antiga, sem os pacientes. `?Limite=N` devolve só as N últimas (padrão: 50). |
 | `GET /execucoes/{IDExecucao}` | Uma execução, com os pacientes processados, na ordem da fila: status, tentativas, mensagem de erro e o caminho do print. 404 se ela não existe. |
 | `GET /metricas` | As métricas de todas as execuções (abaixo). |
@@ -104,6 +104,19 @@ curl -X POST http://127.0.0.1:8000/execucoes
 curl http://127.0.0.1:8000/execucoes/4
 curl http://127.0.0.1:8000/metricas
 ```
+
+Se já houver uma execução em andamento, o `POST` é recusado com 409, e a
+resposta diz qual está rodando, para acompanhá-la no `GET /execucoes/{IDExecucao}`
+e disparar de novo quando ela terminar. É o que acontece logo depois de subir a
+API, com pacientes na fila, porque a primeira execução agendada já começou:
+
+```sh
+curl -X POST http://127.0.0.1:8000/execucoes
+# {"Mensagem":"Execução recusada: já há uma execução em andamento","IDExecucaoEmAndamento":4}
+```
+
+O `IDExecucaoEmAndamento` vem `null` só se a execução terminou entre a recusa e
+a consulta de qual estava rodando; aí, é só disparar de novo.
 
 Um exemplo de `/metricas`, depois de uma execução manual que agendou 9 dos 10
 pacientes, de uma agendada que agendou o que faltava e de outra agendada que
@@ -152,9 +165,9 @@ achou a fila vazia:
 O APScheduler sobe e para junto com a API. Ele roda o robô assim que a API
 sobe e depois a cada 30 minutos, com Origem `AGENDADA`; o intervalo vem da
 `INTERVALO_MINUTOS`. Se já houver uma execução em andamento, a agendada é
-ignorada, com o evento `ExecucaoAgendadaIgnorada` no log, e a próxima vem no
-horário de sempre. Ao parar a API, o agendador espera a execução que estiver
-rodando terminar e registrar o fim.
+ignorada, com o evento `ExecucaoAgendadaIgnorada` no log, que traz o
+`IDExecucaoEmAndamento`, e a próxima vem no horário de sempre. Ao parar a API,
+o agendador espera a execução que estiver rodando terminar e registrar o fim.
 
 ### Linha de comando
 
@@ -453,7 +466,8 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
 - **Uma execução por vez:** quem garante é o banco, com um índice único que só
   vale para as execuções `EM_ANDAMENTO`. Uma segunda execução é recusada, mesmo
   que as duas sejam pedidas no mesmo instante: pela API, com 409; pelo job,
-  ignorada, com o evento `ExecucaoAgendadaIgnorada` no log. A recusada não vira
+  ignorada, com o evento `ExecucaoAgendadaIgnorada` no log. Os dois dizem qual
+  execução está rodando, no `IDExecucaoEmAndamento`. A recusada não vira
   registro em `Execucao`: o enunciado não tem um status para ela, e registrá-la
   como `FALHA` distorceria as métricas. No PostgreSQL, a recusada gasta um
   número da sequência, e o `IDExecucao` pula um; no SQLite, não.
@@ -469,9 +483,10 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
   agendados logo, e não até 30 minutos depois. Rodar de novo é seguro: o robô
   confere a tabela antes de agendar, e só há uma execução por vez. Com a fila
   vazia, a execução termina em menos de um segundo, sem abrir o navegador. Com
-  pacientes na fila, um `POST /execucoes` logo depois de subir recebe 409 até
-  ela terminar. Uma execução agendada que atrasa (a API demorando a subir, a
-  máquina que dormiu) roda mesmo assim, em vez de ser pulada.
+  pacientes na fila, um `POST /execucoes` logo depois de subir recebe 409, com
+  o ID dela, até ela terminar. Uma execução agendada que atrasa (a API
+  demorando a subir, a máquina que dormiu) roda mesmo assim, em vez de ser
+  pulada.
 - **Execução presa:** se o processo para sem conseguir registrar o fim (um
   `docker stop` que passa do prazo, um `kill -9`, uma queda de energia), a
   execução fica `EM_ANDAMENTO` e recusa as próximas. Ao subir, a API a encerra

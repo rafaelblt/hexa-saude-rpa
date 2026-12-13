@@ -27,19 +27,23 @@ def test_registra_a_execucao_agendada_e_roda_o_robo_nela():
 
 def test_ignora_a_execucao_agendada_se_ja_ha_uma_em_andamento(caplog):
     sessoes = abrir_banco("sqlite://")
-    iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+    em_andamento = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
     chamadas = []
 
     executar_agendada(sessoes, chamadas.append)
 
     assert chamadas == []
-    # Não vira registro no banco, só um aviso no log.
+    # Não vira registro no banco, só um aviso no log, que diz qual está rodando.
     assert execucoes(sessoes) == [(OrigemExecucao.MANUAL, StatusExecucao.EM_ANDAMENTO)]
     [aviso] = [
         r for r in caplog.records if getattr(r, "Evento", None) == "ExecucaoAgendadaIgnorada"
     ]
     assert aviso.levelno == logging.WARNING
-    assert aviso.getMessage() == "execução agendada ignorada: já há uma execução em andamento"
+    assert aviso.getMessage() == (
+        "execução agendada ignorada: já há uma execução em andamento "
+        f"(IDExecucaoEmAndamento={em_andamento})"
+    )
+    assert aviso.Dados == {"IDExecucaoEmAndamento": em_andamento}
 
 
 def agendador_que_avisa(tmp_path):

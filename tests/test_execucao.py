@@ -303,8 +303,9 @@ def test_uma_execucao_por_vez():
     sessoes = abrir_banco("sqlite://")
     primeira = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
 
-    with pytest.raises(ExecucaoEmAndamento):
+    with pytest.raises(ExecucaoEmAndamento) as recusa:
         iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
+    assert recusa.value.id_em_andamento == primeira  # a recusa diz qual está rodando
 
     rodar_execucao(sessoes, primeira, FilaFalsa([], []), lambda: nullcontext(RoboFalso([])))
     assert iniciar_execucao(sessoes, OrigemExecucao.MANUAL) == primeira + 1

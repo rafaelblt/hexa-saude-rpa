@@ -49,7 +49,12 @@ AbrirRobo = Callable[[], AbstractContextManager[Robo]]
 
 
 class ExecucaoEmAndamento(Exception):
-    """Já há uma execução em andamento, e a nova foi recusada."""
+    """Já há uma execução em andamento, e a nova foi recusada. O `id_em_andamento` é
+    o IDExecucao da que está rodando, ou None se ela terminou antes da consulta."""
+
+    def __init__(self, id_em_andamento: int | None):
+        super().__init__("já há uma execução em andamento")
+        self.id_em_andamento = id_em_andamento
 
 
 def iniciar_execucao(sessoes: sessionmaker[Session], origem: OrigemExecucao) -> int:
@@ -63,7 +68,11 @@ def iniciar_execucao(sessoes: sessionmaker[Session], origem: OrigemExecucao) -> 
         with sessoes.begin() as sessao:
             sessao.add(execucao)
     except IntegrityError:  # o único jeito de este insert violar uma regra do banco
-        raise ExecucaoEmAndamento("já há uma execução em andamento") from None
+        # O banco só diz que recusou; qual execução está rodando sai de outra
+        # consulta. Se ela terminou nesse meio-tempo, o ID fica vazio.
+        em_andamento = execucao_em_andamento(sessoes)
+        id_em_andamento = None if em_andamento is None else em_andamento.IDExecucao
+        raise ExecucaoEmAndamento(id_em_andamento) from None
     with log_da_execucao(execucao.IDExecucao):
         log.info("registrada, origem %s", origem, extra=evento("ExecucaoRegistrada", Origem=origem))
     return execucao.IDExecucao

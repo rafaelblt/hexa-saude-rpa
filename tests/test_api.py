@@ -77,12 +77,37 @@ def test_recusa_com_409_se_ja_ha_uma_execucao_em_andamento(cliente, rodar, sesso
     resposta = cliente.post("/execucoes")
 
     assert resposta.status_code == 409
-    assert resposta.json() == {"Mensagem": "Execução recusada: já há uma execução em andamento"}
+    # Além da mensagem, qual execução está rodando, para acompanhá-la.
+    assert resposta.json() == {
+        "Mensagem": "Execução recusada: já há uma execução em andamento",
+        "IDExecucaoEmAndamento": em_andamento,
+    }
     assert rodar.chamadas == []
     # A recusada não é registrada, e a que estava em andamento segue nela.
     with sessoes() as sessao:
         [execucao] = sessao.scalars(select(Execucao)).all()
     assert (execucao.IDExecucao, execucao.Status) == (em_andamento, StatusExecucao.EM_ANDAMENTO)
+
+
+def test_o_409_vem_sem_o_id_se_a_execucao_terminou_antes_da_consulta(cliente, sessoes, monkeypatch):
+    iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
+    # Ela termina entre a recusa do banco e a consulta de qual execução está rodando.
+    monkeypatch.setattr("app.execucao.execucao_em_andamento", lambda sessoes: None)
+
+    resposta = cliente.post("/execucoes")
+
+    assert resposta.status_code == 409
+    assert resposta.json()["IDExecucaoEmAndamento"] is None
+
+
+def test_o_swagger_documenta_o_corpo_do_409(cliente):
+    openapi = cliente.get("/openapi.json").json()
+
+    resposta = openapi["paths"]["/execucoes"]["post"]["responses"]["409"]
+    esquema = resposta["content"]["application/json"]["schema"]
+    assert esquema == {"$ref": "#/components/schemas/Recusa"}
+    campos = openapi["components"]["schemas"]["Recusa"]["properties"]
+    assert set(campos) == {"Mensagem", "IDExecucaoEmAndamento"}
 
 
 # ---------- GET /execucoes ----------

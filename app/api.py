@@ -105,6 +105,15 @@ class Erro(Contrato):
     Mensagem: str
 
 
+class Recusa(Erro):
+    """O POST recusado porque já há uma execução em andamento."""
+
+    IDExecucaoEmAndamento: int | None = Field(
+        description="A execução que está rodando, para acompanhar em GET /execucoes/{IDExecucao}. "
+        "Vazio se ela terminou entre a recusa e a consulta: então, basta disparar de novo."
+    )
+
+
 # ---------- a API ----------
 
 
@@ -132,7 +141,7 @@ def criar_api(
         "/execucoes",
         status_code=202,
         summary="Dispara uma execução do robô",
-        responses={409: {"model": Erro, "description": "Já há uma execução em andamento"}},
+        responses={409: {"model": Recusa, "description": "Já há uma execução em andamento"}},
     )
     def disparar_execucao(tarefas: BackgroundTasks) -> ExecucaoDisparada:
         """Registra a execução, com Origem MANUAL, e responde na hora com o IDExecucao.
@@ -141,7 +150,11 @@ def criar_api(
         try:
             id_execucao = iniciar_execucao(sessoes, OrigemExecucao.MANUAL)
         except ExecucaoEmAndamento as erro:
-            raise HTTPException(409, f"Execução recusada: {erro}") from None
+            # Uma resposta pronta, e não o HTTPException, que só leva a Mensagem.
+            recusa = Recusa(
+                Mensagem=f"Execução recusada: {erro}", IDExecucaoEmAndamento=erro.id_em_andamento
+            )
+            return JSONResponse(recusa.model_dump(), 409)
         # O FastAPI roda a tarefa depois de enviar a resposta; como `rodar` não é
         # async, ela vai para uma thread, e a API continua atendendo.
         tarefas.add_task(rodar, id_execucao)

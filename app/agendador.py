@@ -55,8 +55,13 @@ def executar_agendada(sessoes: sessionmaker[Session], rodar: Callable[[int], obj
     try:
         id_execucao = iniciar_execucao(sessoes, OrigemExecucao.AGENDADA)
     except ExecucaoEmAndamento as erro:
+        # O aviso não é de nenhuma execução, então só aparece no console, que não
+        # mostra os dados do evento: o ID da que está rodando vai também no texto.
         log.warning(
-            "execução agendada ignorada: %s", erro, extra=evento("ExecucaoAgendadaIgnorada")
+            "execução agendada ignorada: %s (IDExecucaoEmAndamento=%s)",
+            erro,
+            erro.id_em_andamento,
+            extra=evento("ExecucaoAgendadaIgnorada", IDExecucaoEmAndamento=erro.id_em_andamento),
         )
         return
     rodar(id_execucao)
