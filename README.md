@@ -278,8 +278,10 @@ na fila. A nova tentativa é a próxima execução, que o agendador roda em
 `INTERVALO_MINUTOS`. Repetir na hora, sem esperar, quase sempre daria no
 mesmo, e esperar dentro da execução seria o `sleep` que o robô evita.
 
-O carregamento de uma página não segue a `ESPERA_SEGUNDOS`: vale o limite do
-próprio Chrome, de 5 minutos, que o BotCity não muda. Um site fora do ar falha
+O carregamento de uma página não segue a `ESPERA_SEGUNDOS`: vale o limite
+padrão do WebDriver, de 5 minutos. O BotCity não tem uma opção para ele; o
+`bot.driver.set_page_load_timeout` do Selenium o mudaria, e isso ficou para
+depois (ver [Com mais tempo](#com-mais-tempo)). Um site fora do ar falha
 na hora, com erro de rede, mas um servidor que aceita a conexão e não termina de
 responder prende o robô até esse limite. Isso não duplica nenhuma consulta,
 porque cada tentativa confere a tabela antes de agendar: só atrasa a execução, e
@@ -641,8 +643,15 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
 
 - **Autenticação na API,** para ela poder sair desta máquina.
 - **Um limite para o carregamento das páginas,** perto da `ESPERA_SEGUNDOS`, no
-  lugar dos 5 minutos do Chrome (ver
-  [Falhas e novas tentativas](#falhas-e-novas-tentativas)).
+  lugar dos 5 minutos do WebDriver, com o `bot.driver.set_page_load_timeout`
+  (ver [Falhas e novas tentativas](#falhas-e-novas-tentativas)). O cuidado é o
+  clique no "Confirmar": o ChromeDriver também espera a página que ele abre, e o
+  limite estourado ali teria de virar falha passageira, como já acontece ao
+  abrir uma URL.
+- **Reabrir o Chrome que cai no meio da execução.** Hoje, os pacientes que
+  faltam falham na hora, numa tentativa só, porque o erro do Selenium não é uma
+  falha prevista. Eles continuam na fila, e a próxima execução, que abre um
+  Chrome novo, os agenda, conferindo a tabela antes.
 - **Retenção dos registros.** Cada execução, mesmo com a fila vazia, deixa uma
   linha no banco e um arquivo de log, 48 por dia no intervalo padrão, e nada é
   apagado sozinho. Os logs, as evidências e o banco guardam também o nome dos
