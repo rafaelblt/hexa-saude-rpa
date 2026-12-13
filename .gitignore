@@ -10,7 +10,5 @@ __pycache__/
 .mypy_cache/
 
 # Gerados na execução
-*.db
-*.sqlite3
 logs/
 evidencias/
