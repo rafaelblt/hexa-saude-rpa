@@ -217,6 +217,14 @@ def test_swagger_exposto_pela_propria_api(cliente):
     assert "/execucoes/{IDExecucao}" in cliente.get("/openapi.json").json()["paths"]
 
 
+def test_a_raiz_leva_ao_swagger_sem_aparecer_nele(cliente):
+    resposta = cliente.get("/", follow_redirects=False)
+
+    assert resposta.status_code == 307
+    assert resposta.headers["location"] == "/docs"
+    assert "/" not in cliente.get("/openapi.json").json()["paths"]
+
+
 # ---------- GET /metricas ----------
 
 

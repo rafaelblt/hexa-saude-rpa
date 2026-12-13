@@ -13,7 +13,7 @@ from enum import StrEnum
 from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -143,6 +143,12 @@ def criar_api(
     @api.exception_handler(StarletteHTTPException)
     async def erro_no_formato_da_plataforma(request: Request, erro: StarletteHTTPException):
         return JSONResponse({"Mensagem": erro.detail}, erro.status_code, headers=erro.headers)
+
+    # Fora do Swagger: não é uma rota do enunciado, só leva quem abre o endereço da
+    # API no navegador até a documentação, em vez de um 404.
+    @api.get("/", include_in_schema=False)
+    def ir_para_a_documentacao() -> RedirectResponse:
+        return RedirectResponse("/docs")
 
     @api.post(
         "/execucoes",

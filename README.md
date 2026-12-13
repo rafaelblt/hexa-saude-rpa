@@ -92,7 +92,8 @@ configuração e não sobe.
 ### API
 
 A API é o jeito principal de usar o robô. A documentação Swagger fica na
-própria API, em <http://127.0.0.1:8000/docs>. Os contratos estão em PascalCase,
+própria API, em <http://127.0.0.1:8000/docs>, e o endereço da API sozinho,
+<http://127.0.0.1:8000/>, leva até ela. Os contratos estão em PascalCase,
 como no enunciado, e os erros vêm como `{"Mensagem": "..."}`, no mesmo formato
 da API da plataforma.
 
