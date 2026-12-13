@@ -159,6 +159,17 @@ def test_lista_so_as_ultimas_com_limite(cliente, sessoes):
     assert [e["IDExecucao"] for e in resposta.json()] == [ids[2], ids[1]]
 
 
+def test_limite_invalido_da_422_no_formato_da_plataforma(cliente):
+    resposta = cliente.get("/execucoes", params={"Limite": 0})
+
+    assert resposta.status_code == 422
+    motivo = "Input should be greater than or equal to 1"
+    assert resposta.json() == {
+        "Mensagem": motivo,
+        "Erros": [{"Campo": "Limite", "Mensagem": motivo}],
+    }
+
+
 def test_lista_vazia(cliente):
     assert cliente.get("/execucoes").json() == []
 
@@ -212,9 +223,43 @@ def test_rota_inexistente_tambem_responde_com_mensagem(cliente):
     assert resposta.json() == {"Mensagem": "Not Found"}
 
 
+def test_id_que_nao_e_numero_da_422_com_o_campo(cliente):
+    resposta = cliente.get("/execucoes/abc")
+
+    assert resposta.status_code == 422
+    assert [erro["Campo"] for erro in resposta.json()["Erros"]] == ["IDExecucao"]
+
+
+def test_erro_inesperado_da_500_sem_o_texto_da_excecao(sessoes, rodar):
+    def falhar():
+        raise RuntimeError("detalhe interno")
+
+    # Uma falha que nenhuma rota trata: a da próxima execução, no GET /metricas.
+    api = criar_api(sessoes, rodar, proxima_execucao=falhar)
+
+    resposta = TestClient(api, raise_server_exceptions=False).get("/metricas")
+
+    assert resposta.status_code == 500
+    assert resposta.json() == {"Mensagem": "Erro interno; o detalhe está no log da API"}
+    # Depois de responder, a exceção segue adiante, e o traceback chega ao log.
+    with pytest.raises(RuntimeError, match="detalhe interno"):
+        TestClient(api).get("/metricas")
+
+
 def test_swagger_exposto_pela_propria_api(cliente):
     assert cliente.get("/docs").status_code == 200
     assert "/execucoes/{IDExecucao}" in cliente.get("/openapi.json").json()["paths"]
+
+
+def test_o_swagger_documenta_o_422_no_formato_da_plataforma(cliente):
+    openapi = cliente.get("/openapi.json").json()
+
+    for rota in ["/execucoes", "/execucoes/{IDExecucao}"]:
+        resposta = openapi["paths"][rota]["get"]["responses"]["422"]
+        esquema = resposta["content"]["application/json"]["schema"]
+        assert esquema == {"$ref": "#/components/schemas/ErroValidacao"}
+    # O 422 padrão do FastAPI, com o "detail", não sobra em nenhuma rota.
+    assert "HTTPValidationError" not in openapi["components"]["schemas"]
 
 
 def test_a_raiz_leva_ao_swagger_sem_aparecer_nele(cliente):

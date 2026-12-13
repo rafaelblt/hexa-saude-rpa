@@ -95,12 +95,16 @@ A API é o jeito principal de usar o robô. A documentação Swagger fica na
 própria API, em <http://127.0.0.1:8000/docs>, e o endereço da API sozinho,
 <http://127.0.0.1:8000/>, leva até ela. Os contratos estão em PascalCase,
 como no enunciado, e os erros vêm como `{"Mensagem": "..."}`, no mesmo formato
-da API da plataforma.
+da API da plataforma. Também como nela, o 422 de um parâmetro inválido traz os
+`Erros`, um por campo:
+`{"Mensagem": "...", "Erros": [{"Campo": "Limite", "Mensagem": "..."}]}`. Um
+erro inesperado responde 500 com uma `Mensagem` genérica, sem o texto da
+exceção, que fica no log da API.
 
 | Rota | O que faz |
 | --- | --- |
 | `POST /execucoes` | Dispara uma execução, com Origem `MANUAL`, e responde na hora com 202 e o `IDExecucao`; o robô roda em seguida, numa thread. 409 se já houver uma execução em andamento, com o `IDExecucaoEmAndamento` dela. |
-| `GET /execucoes` | O histórico, da execução mais nova para a mais antiga, sem os pacientes. `?Limite=N` devolve só as N últimas (padrão: 50). |
+| `GET /execucoes` | O histórico, da execução mais nova para a mais antiga, sem os pacientes. `?Limite=N` devolve só as N últimas, de 1 a 500 (padrão: 50). |
 | `GET /execucoes/{IDExecucao}` | Uma execução, com os pacientes processados, na ordem da fila: status, tentativas, mensagem de erro e o caminho do print. 404 se ela não existe. |
 | `GET /metricas` | As métricas de todas as execuções (abaixo). |
 | `GET /saude` | 200 com `{"Status": "OK"}` se o banco responde a um `SELECT 1`; 503 com a `Mensagem` se não responde. Não toca o robô, a fila nem a plataforma: é a rota do healthcheck do compose. |

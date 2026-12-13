@@ -1,7 +1,8 @@
 """A API de orquestração: dispara o robô e mostra as execuções e as métricas.
 
 Os contratos seguem o enunciado, em PascalCase, e os erros vêm como
-{"Mensagem": "..."}, no mesmo formato da API da plataforma. A API não conhece a
+{"Mensagem": "..."}, no mesmo formato da API da plataforma; o 422 traz também os
+Erros, um por parâmetro, como o dela. A API não conhece a
 tela: recebe pronta a função que roda uma execução, e por isso é testada com um
 robô falso. Quem monta as peças de verdade é o app/servidor.py.
 """
@@ -13,6 +14,7 @@ from enum import StrEnum
 from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, text
@@ -108,6 +110,20 @@ class Erro(Contrato):
     Mensagem: str
 
 
+class ErroCampo(Contrato):
+    """Um parâmetro recusado e o motivo."""
+
+    Campo: str
+    Mensagem: str
+
+
+class ErroValidacao(Erro):
+    """O 422, com os mesmos nomes da plataforma: os parâmetros recusados, um a um,
+    e a Mensagem do primeiro deles."""
+
+    Erros: list[ErroCampo]
+
+
 class Recusa(Erro):
     """O POST recusado porque já há uma execução em andamento."""
 
@@ -144,6 +160,21 @@ def criar_api(
     async def erro_no_formato_da_plataforma(request: Request, erro: StarletteHTTPException):
         return JSONResponse({"Mensagem": erro.detail}, erro.status_code, headers=erro.headers)
 
+    @api.exception_handler(RequestValidationError)
+    async def validacao_no_formato_da_plataforma(request: Request, erro: RequestValidationError):
+        # Um parâmetro inválido, como ?Limite=0. O motivo é o do Pydantic, em
+        # inglês, como na plataforma.
+        erros = [ErroCampo(Campo=str(e["loc"][-1]), Mensagem=e["msg"]) for e in erro.errors()]
+        validacao = ErroValidacao(Mensagem=erros[0].Mensagem, Erros=erros)
+        return JSONResponse(validacao.model_dump(), 422)
+
+    @api.exception_handler(Exception)
+    async def erro_inesperado(request: Request, erro: Exception):
+        # Um defeito. A resposta não leva o texto da exceção, que pode trazer
+        # detalhes do banco; o Starlette relança a exceção depois de responder, e
+        # o traceback vai para o log do uvicorn.
+        return JSONResponse({"Mensagem": "Erro interno; o detalhe está no log da API"}, 500)
+
     # Fora do Swagger: não é uma rota do enunciado, só leva quem abre o endereço da
     # API no navegador até a documentação, em vez de um 404.
     @api.get("/", include_in_schema=False)
@@ -173,7 +204,11 @@ def criar_api(
         tarefas.add_task(rodar, id_execucao)
         return ExecucaoDisparada(IDExecucao=id_execucao, Status=StatusExecucao.EM_ANDAMENTO)
 
-    @api.get("/execucoes", summary="O histórico de execuções, da mais nova para a mais antiga")
+    @api.get(
+        "/execucoes",
+        summary="O histórico de execuções, da mais nova para a mais antiga",
+        responses={422: {"model": ErroValidacao, "description": "Parâmetro inválido"}},
+    )
     def listar_execucoes(
         Limite: int = Query(50, ge=1, le=500, description="Quantas execuções devolver"),
     ) -> list[ExecucaoResumo]:
@@ -186,7 +221,10 @@ def criar_api(
     @api.get(
         "/execucoes/{IDExecucao}",
         summary="Uma execução, com os pacientes processados",
-        responses={404: {"model": Erro}},
+        responses={
+            404: {"model": Erro},
+            422: {"model": ErroValidacao, "description": "Parâmetro inválido"},
+        },
     )
     def detalhar_execucao(IDExecucao: int) -> ExecucaoDetalhe:
         with sessoes() as sessao:
