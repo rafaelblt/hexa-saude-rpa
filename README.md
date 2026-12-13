@@ -238,7 +238,8 @@ mensagem, o print e o HTML da página, e o robô segue para o próximo.
 O robô separa as falhas em dois tipos, e é isso que decide uma nova tentativa:
 
 - **Passageira:** lentidão (um elemento que não aparece em `ESPERA_SEGUNDOS`),
-  rede, a API da fila fora do ar (5xx), ou a tela mudando no meio de uma ação:
+  rede, a API da fila fora do ar (5xx) na hora de tirar o paciente da fila, ou
+  a tela mudando no meio de uma ação:
   outro elemento cobriu o clique, ou a página desenhou o elemento de novo.
   Também a página que volta do "Confirmar" sem recusa e sem a consulta na
   tabela, como um erro do servidor: a consulta pode ter sido gravada, e a nova
@@ -254,6 +255,13 @@ Qualquer outra exceção é um defeito do robô: o paciente falha sem nova
 tentativa, e o log leva o traceback. Em todos os casos, a `MensagemErro`
 guarda a primeira linha do erro, e o print da tela e o HTML da página vão
 para `PASTA_EVIDENCIAS`, com o caminho do print em `EvidenciaCaminho`.
+
+A leitura da fila, que abre a execução, não ganha nova tentativa. Se a API da
+fila não responde, ainda não há paciente para tentar de novo: a execução
+termina em `FALHA`, com o motivo na `MensagemErro`, e os pacientes continuam
+na fila. A nova tentativa é a próxima execução, que o agendador roda em
+`INTERVALO_MINUTOS`. Repetir na hora, sem esperar, quase sempre daria no
+mesmo, e esperar dentro da execução seria o `sleep` que o robô evita.
 
 ### O status da execução
 
