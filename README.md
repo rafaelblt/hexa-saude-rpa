@@ -83,6 +83,10 @@ Tudo vem de variáveis de ambiente ou do `.env`, que fica fora do Git. O
 | `DATABASE_URL` | `sqlite:///hexa-saude.db` | O banco. O mesmo código serve ao PostgreSQL: `postgresql+psycopg://usuario:senha@servidor:5432/banco`. |
 | `CHROME_BIN`, `CHROMEDRIVER` | (vazios) | Opcionais: outro Chrome e outro chromedriver. O Docker os usa para o Chromium. |
 
+A `ESPERA_SEGUNDOS` precisa ser maior que zero, e as `TENTATIVAS` e o
+`INTERVALO_MINUTOS`, pelo menos 1: com outro valor, o programa recusa a
+configuração e não sobe.
+
 ## Como usar
 
 ### API

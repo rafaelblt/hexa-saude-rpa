@@ -14,7 +14,7 @@ class Configuracao(BaseSettings):
     url_plataforma: str
     protocolo: str
     headless: bool = True
-    espera_segundos: float = 10
+    espera_segundos: float = Field(default=10, gt=0)  # por um elemento ou pela API da fila
     tentativas: int = Field(default=3, ge=1)  # por paciente, só nas falhas passageiras
     intervalo_minutos: int = Field(default=30, ge=1)  # entre as execuções agendadas
     pasta_evidencias: Path = Path("evidencias")
