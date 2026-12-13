@@ -43,6 +43,16 @@ class TelaNaoRespondeu(FalhaPassageira):
 _A_TELA_MUDOU = (ElementClickInterceptedException, StaleElementReferenceException)
 
 
+# Escreve o value de um campo e avisa a página, com os eventos que a digitação
+# dispara, para o script dela perceber a mudança.
+_ESCREVER_VALUE = """
+const [campo, valor] = arguments;
+campo.value = valor;
+campo.dispatchEvent(new Event("input", {bubbles: true}));
+campo.dispatchEvent(new Event("change", {bubbles: true}));
+"""
+
+
 @contextmanager
 def _se_a_tela_mudar() -> Iterator[None]:
     """Traduz as mudanças da tela no meio de uma ação em TelaNaoRespondeu."""
@@ -212,12 +222,33 @@ class RoboAgendamento:
 
     def _preencher(self, item: ItemFila) -> None:
         self._achar("paciente").send_keys(item.paciente)
-        # Com o navegador em português (ver app/navegador.py), os campos de data e
-        # hora esperam DD/MM/AAAA e 24 horas; basta digitar os números.
-        self._achar("data").send_keys(f"{item.data:%d%m%Y}")
-        self._achar("hora").send_keys(f"{item.hora:%H%M}")
+        self._digitar_conferindo("data", f"{item.data:%d%m%Y}", item.data.isoformat())
+        self._digitar_conferindo("hora", f"{item.hora:%H%M}", f"{item.hora:%H:%M}")
         self._escolher_medico(item.crm_medico)
         self._escolher_tipo(item.tipo_consulta)
+
+    def _digitar_conferindo(self, id_do_campo: str, digitado: str, valor: str) -> None:
+        """Digita a data ou a hora e confere o que o campo entendeu.
+
+        O que se digita segue o formato do idioma do Chrome. Em português, que o
+        app/navegador.py garante no Linux e no Docker, a data é DD/MM/AAAA e a hora
+        tem 24 horas. No Windows e no macOS, o Chrome segue o idioma do sistema: em
+        inglês, a data é MM/DD/AAAA, e "03012027" vira 1º de março. O value do campo
+        é sempre AAAA-MM-DD ou HH:MM, em qualquer idioma: se ele não bate com a
+        fila, o robô o escreve pelo script. O popup confere o resultado depois.
+        """
+        campo = self._achar(id_do_campo)
+        campo.send_keys(digitado)
+        entendido = campo.get_property("value")
+        if entendido != valor:
+            log.warning(
+                "o campo %s entendeu %r, e não %r; o valor vai pelo script",
+                id_do_campo,
+                entendido,
+                valor,
+                extra=evento("CampoPeloScript", Campo=id_do_campo, Entendido=entendido),
+            )
+            self.bot.driver.execute_script(_ESCREVER_VALUE, campo, valor)
 
     def _escolher_medico(self, crm: str) -> None:
         """Filtra a lista pelo CRM e clica na opção daquele CRM."""

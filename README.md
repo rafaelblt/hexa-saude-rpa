@@ -220,9 +220,11 @@ flowchart TD
    que caiu entre confirmar e tirar o paciente da fila; sem essa conferência,
    a próxima agendaria de novo. Se quem agendou foi uma tentativa anterior
    desta mesma execução, o status é `SUCESSO`.
-3. **Preenche o formulário com os dados exatos da fila.** O médico é escolhido
-   pela opção do CRM dele, e o tipo de consulta pelo texto exato. O filtro do
-   tipo casa com pedaços do texto: "Consulta" traz também "Primeira Consulta" e
+3. **Preenche o formulário com os dados exatos da fila.** A data e a hora são
+   digitadas e conferidas no campo (ver [o idioma do
+   navegador](#decisões-técnicas)). O médico é escolhido pela opção do CRM
+   dele, e o tipo de consulta pelo texto exato. O filtro do tipo casa com
+   pedaços do texto: "Consulta" traz também "Primeira Consulta" e
    "Teleconsulta".
 4. **Abre o popup e confere o resumo contra a fila,** campo a campo. Se algo
    diverge, cancela sem gravar e registra a diferença.
@@ -380,10 +382,16 @@ migration dele.
   - O `page_source` dele devolve a página já lida pelo BeautifulSoup. O HTML
     das evidências usa o do Selenium, que devolve o texto da página.
 - **O idioma do navegador.** Os campos de data e hora seguem o formato do
-  idioma do navegador: em inglês, digitar a data em `DDMMAAAA` vira outro ano.
-  No Linux, o Chrome ignora o `--lang` e segue a variável `LANGUAGE=pt_BR`, e o
-  Chromium do Debian precisa do pacote `chromium-l10n` para ter o português. O
-  popup confere de qualquer jeito a data e a hora que a tela entendeu.
+  idioma do navegador: em inglês, a data é `MM/DD/AAAA`, e 03/01/2027 digitado
+  em `DDMMAAAA` vira 1º de março. No Linux, o Chrome ignora o `--lang` e segue
+  a variável `LANGUAGE=pt_BR`, que o robô define ao abrir o Chrome, e o
+  Chromium do Debian precisa do pacote `chromium-l10n` para ter o português. No
+  Windows e no macOS, a variável não vale, e o Chrome segue o idioma do
+  sistema. Por isso o robô digita como uma pessoa e depois lê o `value` do
+  campo, que é `AAAA-MM-DD` ou `HH:MM` em qualquer idioma. Se ele não bate com
+  a fila, o robô escreve o valor pelo script da página, com os eventos `input`
+  e `change`, e registra o evento `CampoPeloScript` no log. O popup confere de
+  qualquer jeito a data e a hora que a tela entendeu.
 - **Esperas sempre explícitas.** Nenhum `sleep`: o robô espera cada elemento
   aparecer (e ficar clicável, quando vai clicar), até `ESPERA_SEGUNDOS`.
 - **Seletores estáveis.** A tela tem `id` em tudo, e o robô os usa. Nos combos,
@@ -460,13 +468,13 @@ uma linha de JSON por evento:
 ```
 
 Os eventos: `ExecucaoRegistrada` (só no console), `FilaLida`, `PacienteIniciado`,
-`TentativaFalhou`, `AgendadoNaTentativaAnterior`, `JaSaiuDaFila`, `PrintNaoSalvo`,
-`HtmlNaoSalvo`, `PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado`,
-`ExecucaoFinalizada`, `ExecucaoAgendadaIgnorada`, `ArquivoDeLogNaoAbriu` e
-`BancoMigrado` (os três últimos só no console). Todo paciente termina num único
-`PacienteConcluido`, com o `Status`, as `Tentativas` e a `DuracaoSegundos`; a
-falha vem com a `MensagemErro`, o print e, se for um erro inesperado, o
-`Traceback`.
+`CampoPeloScript`, `TentativaFalhou`, `AgendadoNaTentativaAnterior`,
+`JaSaiuDaFila`, `PrintNaoSalvo`, `HtmlNaoSalvo`, `PacienteConcluido`,
+`NavegadorNaoFechou`, `ErroInesperado`, `ExecucaoFinalizada`,
+`ExecucaoAgendadaIgnorada`, `ArquivoDeLogNaoAbriu` e `BancoMigrado` (os três
+últimos só no console). Todo paciente termina num único `PacienteConcluido`,
+com o `Status`, as `Tentativas` e a `DuracaoSegundos`; a falha vem com a
+`MensagemErro`, o print e, se for um erro inesperado, o `Traceback`.
 
 Se a pasta ou o arquivo de log não abrir (sem permissão, disco cheio), o
 `ArquivoDeLogNaoAbriu` avisa e a execução segue com os logs só no console: o
@@ -509,8 +517,9 @@ Há dois tipos de teste, e nenhum chama a plataforma real.
   execução inteira, da fila ao banco. E provocam as falhas que a plataforma real
   não deixa provocar: protocolo recusado, hora fora do expediente, médico ou
   tipo fora da lista, médico ocupado no horário, popup diferente da fila, sessão
-  que cai, tela lenta, site fora do ar, tela que responde 503 e servidor que
-  grava a consulta e responde com erro.
+  que cai, tela lenta, site fora do ar, tela que responde 503, servidor que
+  grava a consulta e responde com erro e o Chrome em inglês, que entende a
+  data e a hora digitadas de outro jeito.
 
 A réplica segue o que a plataforma mostra (ids, mensagens e regras), mas prova
 o robô contra o que se sabe da página: se a plataforma mudar, só uma execução

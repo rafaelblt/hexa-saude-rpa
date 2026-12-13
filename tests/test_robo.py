@@ -185,8 +185,14 @@ def test_navegador_que_nao_fecha_nao_vira_erro(monkeypatch):
 class CampoCoberto:
     """Um campo que outro elemento cobre, como a lista de médicos aberta na janela pequena."""
 
+    def __init__(self, valor):
+        self.valor = valor
+
     def send_keys(self, texto):
         pass
+
+    def get_property(self, nome):
+        return self.valor
 
     def click(self):
         raise ElementClickInterceptedException(
@@ -197,9 +203,11 @@ class CampoCoberto:
 
 class BotComCampoCoberto:
     driver = None
+    # O que um Chrome em português entende da data e da hora do item_exemplo().
+    VALORES = {"data": "2027-02-22", "hora": "09:00"}
 
-    def find_element(self, *args, **kwargs):
-        return CampoCoberto()
+    def find_element(self, seletor, *args, **kwargs):
+        return CampoCoberto(self.VALORES.get(seletor, ""))
 
 
 def test_clique_coberto_por_outro_elemento_e_falha_passageira():

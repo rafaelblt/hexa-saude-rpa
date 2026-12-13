@@ -1,7 +1,7 @@
 """O robô com o Chrome e o BotCity de verdade, contra a réplica local da plataforma
 (tests/replica). Cobrem o que os outros testes trocam por dublês: os seletores, as
 esperas, os combos, o popup, a recarga da página e a leitura da tabela. E provocam
-as falhas que a plataforma real não deixa provocar.
+as falhas que a plataforma real não deixa provocar, e o Chrome em outro idioma.
 
 Abrem o navegador, então demoram mais que os outros. Para rodar sem eles:
 uv run pytest -m "not navegador".
@@ -194,6 +194,54 @@ def test_capturar_tela_salva_um_png_e_o_html_da_pagina(robo):
     assert Path(caminho).read_bytes().startswith(b"\x89PNG")
     html = Path(caminho).with_suffix(".html").read_text(encoding="utf-8")
     assert 'id="form-agendamento"' in html
+
+
+# ---------- o Chrome em outro idioma ----------
+
+# Em inglês, a data é MM/DD/AAAA: 03/01 digitado como DDMMAAAA vira 1º de março,
+# uma data válida e errada.
+TRES_DE_JANEIRO = date(date.today().year + 1, 1, 3)
+
+
+def campos_pelo_script(caplog) -> list[str]:
+    return [
+        registro.Dados["Campo"]
+        for registro in caplog.records
+        if getattr(registro, "Evento", None) == "CampoPeloScript"
+    ]
+
+
+@pytest.fixture
+def navegador_em_ingles(monkeypatch):
+    """Um Chrome em inglês, como o de um Windows ou macOS em inglês, em que o
+    LANGUAGE não vale. O abrir_navegador escreve o LANGUAGE no ambiente; o
+    setenv o devolve no fim do teste ao que era antes."""
+    monkeypatch.setattr("app.navegador.IDIOMA", "en_US")
+    monkeypatch.setenv("LANGUAGE", "en_US")
+    bot = abrir_navegador(Configuracao(url_plataforma="http://127.0.0.1", protocolo=PROTOCOLO))
+    yield bot
+    bot.stop_browser()
+
+
+def test_em_portugues_a_data_e_a_hora_vao_digitadas(robo, replica, caplog):
+    robo.abrir_tela_de_agendamento()
+    robo.agendar(item(data=TRES_DE_JANEIRO))
+
+    assert replica.consultas[0]["Data"] == TRES_DE_JANEIRO.isoformat()
+    assert campos_pelo_script(caplog) == []
+
+
+def test_em_ingles_a_data_vai_pelo_script(navegador_em_ingles, replica, tmp_path, caplog):
+    robo = robo_na(navegador_em_ingles, replica.url, tmp_path)
+    assert robo.bot.driver.execute_script("return navigator.language") == "en-US"
+
+    robo.abrir_tela_de_agendamento()
+    robo.agendar(item(data=TRES_DE_JANEIRO))
+
+    [consulta] = replica.consultas
+    assert (consulta["Data"], consulta["Hora"]) == (TRES_DE_JANEIRO.isoformat(), "09:00")
+    # A hora em inglês tem AM/PM: digitar 0900 o deixa em branco, e o campo, vazio.
+    assert campos_pelo_script(caplog) == ["data", "hora"]
 
 
 # ---------- a execução inteira: a fila pela API, o robô no Chrome e o banco ----------
