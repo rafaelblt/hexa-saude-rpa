@@ -404,6 +404,7 @@ As bibliotecas, além da stack pedida:
 | `uvicorn` | O servidor da API. |
 | `setuptools` | O substituto do `distutils` que o BotCity ainda importa. |
 | `pytest`, `ruff`, `import-linter` | Só no desenvolvimento: os testes, o estilo e as regras de arquitetura. |
+| `httpx2` | Só nos testes: o cliente que o `TestClient` do FastAPI pede no lugar do `httpx`; sem ele, os testes mostram um aviso de depreciação. |
 
 ### Docker
 

@@ -58,6 +58,7 @@ forbidden_modules = ["app.execucao", "app.fila", "app.robo", "app.navegador", "b
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "import-linter>=2.17",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
