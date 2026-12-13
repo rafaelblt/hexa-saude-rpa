@@ -41,6 +41,9 @@ as execuções. O primeiro build baixa o Chromium e leva alguns minutos.
   sem Docker não os muda. Sem o protocolo, o compose nem sobe.
 - **A API só atende nesta máquina,** em `127.0.0.1`: ela não tem autenticação,
   e o `POST` dispara o robô.
+- **Para saber se a API está pronta,** o `docker compose ps` mostra `healthy`
+  quando o `GET /saude` responde. O `docker compose up --build --wait` sobe em
+  segundo plano e só volta quando ela fica pronta.
 - **Os prints e os logs de cada execução** ficam no volume `dados`. O
   `docker compose cp api:/dados ./dados` os copia para a máquina, e o console
   sai em `docker compose logs -f api`.
@@ -95,6 +98,7 @@ da API da plataforma.
 | `GET /execucoes` | O histórico, da execução mais nova para a mais antiga, sem os pacientes. `?Limite=N` devolve só as N últimas (padrão: 50). |
 | `GET /execucoes/{IDExecucao}` | Uma execução, com os pacientes processados, na ordem da fila: status, tentativas, mensagem de erro e o caminho do print. 404 se ela não existe. |
 | `GET /metricas` | As métricas de todas as execuções (abaixo). |
+| `GET /saude` | 200 com `{"Status": "OK"}` se o banco responde a um `SELECT 1`; 503 com a `Mensagem` se não responde. Não toca o robô, a fila nem a plataforma: é a rota do healthcheck do compose. |
 
 Para disparar uma execução e acompanhá-la:
 
@@ -373,6 +377,11 @@ As bibliotecas, além da stack pedida:
 - **Parada em ordem:** o `tini` repassa o sinal de parada à API e recolhe os
   processos que o Chromium deixa. A API espera a execução em andamento, e o
   compose dá a ela até 2 minutos.
+- **Healthcheck:** o compose chama o `GET /saude` a cada 30 s, e a cada 2 s
+  enquanto a API sobe. A imagem não tem `curl`, então quem chama é o Python
+  dela. O estado serve ao `docker compose ps` e ao `--wait`: o compose não
+  reinicia a API `unhealthy`, porque o `restart` só age quando o processo para.
+  Cada chamada deixa uma linha de acesso do uvicorn no log do container.
 - **A imagem tem cerca de 2 GB.** O Chromium é a maior parte, e o BotCity traz
   bibliotecas de imagem (OpenCV, NumPy) que este robô não usa.
 

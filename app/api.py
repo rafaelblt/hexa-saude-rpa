@@ -10,15 +10,18 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import InstrumentedAttribute, Session, selectinload, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.banco import Execucao, ExecucaoItem, OrigemExecucao, StatusExecucao, StatusItem
+from app.erros import primeira_linha
 from app.execucao import ExecucaoEmAndamento, iniciar_execucao
 
 # ---------- os contratos ----------
@@ -114,6 +117,10 @@ class Recusa(Erro):
     )
 
 
+class Saude(Contrato):
+    Status: Literal["OK"]
+
+
 # ---------- a API ----------
 
 
@@ -186,6 +193,22 @@ def criar_api(
     def mostrar_metricas() -> Metricas:
         with sessoes() as sessao:
             return calcular_metricas(sessao, proxima_execucao() if proxima_execucao else None)
+
+    @api.get(
+        "/saude",
+        summary="Se a API está no ar e o banco responde",
+        responses={503: {"model": Erro, "description": "O banco não respondeu"}},
+    )
+    def verificar_saude() -> Saude:
+        """Um SELECT 1 no banco, e nada mais: não toca o robô, a fila nem a
+        plataforma. É a rota que o healthcheck do compose chama."""
+        try:
+            with sessoes() as sessao:
+                sessao.execute(text("SELECT 1"))
+        except SQLAlchemyError as erro:
+            mensagem = f"O banco não respondeu: {primeira_linha(str(erro))}"
+            raise HTTPException(503, mensagem) from None
+        return Saude(Status="OK")
 
     return api
 

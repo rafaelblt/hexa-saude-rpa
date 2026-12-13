@@ -27,6 +27,23 @@ services:
     # em 10 s.
     stop_grace_period: 2m
     restart: unless-stopped
+    # A API no ar e o banco respondendo, pelo GET /saude. A imagem não tem curl:
+    # quem chama é o Python dela, e uma resposta fora de 2xx vira uma exceção, que
+    # sai com erro. O estado aparece no docker compose ps, e o docker compose up
+    # --wait espera ele ficar healthy. O compose não reinicia a API unhealthy: o
+    # restart só age quando o processo para.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/saude', timeout=4)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Ao subir, confere a cada 2 s, para o --wait não esperar os 30 s.
+      start_period: 30s
+      start_interval: 2s
 
   banco:
     image: postgres:19-alpine

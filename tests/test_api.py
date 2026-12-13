@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
 
 from app.api import criar_api
 from app.banco import Execucao, OrigemExecucao, StatusExecucao, abrir_banco
@@ -300,3 +301,26 @@ def test_metricas_contam_as_execucoes_por_origem(cliente, sessoes):
 
 def test_metricas_sem_agendador_nao_tem_proxima_execucao(cliente):
     assert cliente.get("/metricas").json()["ProximaExecucao"] is None
+
+
+# ---------- GET /saude ----------
+
+
+def test_saude_ok_quando_o_banco_responde(cliente, rodar):
+    resposta = cliente.get("/saude")
+
+    assert (resposta.status_code, resposta.json()) == (200, {"Status": "OK"})
+    assert rodar.chamadas == []  # não toca o robô
+
+
+def test_saude_503_quando_o_banco_nao_responde(tmp_path, rodar):
+    # Um SQLite numa pasta que não existe: a conexão falha, como com o banco fora do ar.
+    sem_banco = sessionmaker(create_engine(f"sqlite:///{tmp_path / 'nao-existe' / 'teste.db'}"))
+    cliente = TestClient(criar_api(sem_banco, rodar))
+
+    resposta = cliente.get("/saude")
+
+    assert resposta.status_code == 503
+    assert resposta.json() == {
+        "Mensagem": "O banco não respondeu: (sqlite3.OperationalError) unable to open database file"
+    }
