@@ -141,9 +141,17 @@ class RoboAgendamento:
             raise TelaNaoRespondeu("a consulta não apareceu na tabela depois de confirmar")
 
     def capturar_tela(self, nome: str) -> str | None:
-        """Salva um print da tela e devolve o caminho. Nunca lança erro: o print é
+        """Salva um print da tela e, ao lado, o HTML da página, com o mesmo nome, e
+        devolve o caminho do print. Um completa o outro: o HTML mostra os ids, os
+        elementos escondidos e o texto inteiro dos alertas; o print mostra o que foi
+        digitado nos campos, que não entra no HTML. Nunca lança erro: a evidência é
         um extra da falha e não pode escondê-la."""
         caminho = self.pasta_evidencias / f"{datetime.now():%Y%m%d-%H%M%S}-{nome}.png"
+        print_salvo = self._salvar_print(caminho)
+        self._salvar_html(caminho.with_suffix(".html"))
+        return print_salvo
+
+    def _salvar_print(self, caminho: Path) -> str | None:
         try:
             caminho.parent.mkdir(parents=True, exist_ok=True)
             # O save_screenshot do BotCity grava uma imagem preta quando a captura
@@ -159,6 +167,19 @@ class RoboAgendamento:
                 extra=evento("PrintNaoSalvo"),
             )
         return None
+
+    def _salvar_html(self, caminho: Path) -> None:
+        try:
+            caminho.parent.mkdir(parents=True, exist_ok=True)
+            # O page_source do Selenium é o HTML da página como está agora, com o que
+            # o JavaScript mudou; o do BotCity devolve a página lida pelo BeautifulSoup.
+            caminho.write_text(self.bot.driver.page_source, encoding="utf-8")
+        except Exception as erro:
+            log.warning(
+                "não deu para salvar o HTML da página: %s",
+                primeira_linha(str(erro)),
+                extra=evento("HtmlNaoSalvo"),
+            )
 
     # ---------- entrada ----------
 

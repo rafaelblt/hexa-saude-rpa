@@ -186,12 +186,14 @@ def test_site_fora_do_ar_e_falha_passageira(navegador, tmp_path):
         robo.abrir_tela_de_agendamento()
 
 
-def test_capturar_tela_salva_um_png(robo):
+def test_capturar_tela_salva_um_png_e_o_html_da_pagina(robo):
     robo.abrir_tela_de_agendamento()
 
     caminho = robo.capturar_tela("ordem-1")
 
     assert Path(caminho).read_bytes().startswith(b"\x89PNG")
+    html = Path(caminho).with_suffix(".html").read_text(encoding="utf-8")
+    assert 'id="form-agendamento"' in html
 
 
 # ---------- a execução inteira: a fila pela API, o robô no Chrome e o banco ----------
@@ -266,11 +268,12 @@ def test_recusa_vira_falha_com_o_print_e_o_paciente_fica_na_fila(replica, tmp_pa
     assert execucao.Status == StatusExecucao.SUCESSO_PARCIAL
     assert status_dos_itens(execucao) == {1: (StatusItem.SUCESSO, 1), 2: (StatusItem.FALHA, 1)}
     falha = execucao.Itens[1]
-    assert falha.MensagemErro == (
-        "a plataforma recusou o agendamento: "
-        "O médico já tem consulta neste horário (paciente Quem Chegou Antes)"
-    )
+    recusa = "O médico já tem consulta neste horário (paciente Quem Chegou Antes)"
+    assert falha.MensagemErro == f"a plataforma recusou o agendamento: {recusa}"
     assert Path(falha.EvidenciaCaminho).read_bytes().startswith(b"\x89PNG")
+    # O alerta é escrito pelo JavaScript da página: o HTML é o da hora da falha.
+    html = Path(falha.EvidenciaCaminho).with_suffix(".html").read_text(encoding="utf-8")
+    assert recusa in html
     assert [pendente.ordem for pendente in replica.pendentes()] == [2]
 
 

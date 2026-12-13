@@ -15,7 +15,7 @@ registrados no banco, SQLite ou PostgreSQL.
 | RF04: registro das execuções | `app/banco.py`, com o modelo de dados do enunciado |
 | D1: Docker com o navegador | `Dockerfile` e `compose.yaml`, com o Chromium headless no container |
 | D2: PostgreSQL no Docker | `compose.yaml`, com o PostgreSQL 19 |
-| D3: evidências e retentativa | um print da tela por paciente que falha; `TENTATIVAS` por paciente |
+| D3: evidências e retentativa | o print da tela e o HTML da página de cada paciente que falha; `TENTATIVAS` por paciente |
 | D4: testes automatizados | `tests/`: com dublês, sem navegador nem rede, e o robô no Chrome contra uma réplica local da plataforma; o CI repete a cada push |
 
 ## Como rodar
@@ -44,12 +44,12 @@ as execuções. O primeiro build baixa o Chromium e leva alguns minutos.
 - **Para saber se a API está pronta,** o `docker compose ps` mostra `healthy`
   quando o `GET /saude` responde. O `docker compose up --build --wait` sobe em
   segundo plano e só volta quando ela fica pronta.
-- **Os prints e os logs de cada execução** ficam no volume `dados`. O
+- **As evidências e os logs de cada execução** ficam no volume `dados`. O
   `docker compose cp api:/dados ./dados` os copia para a máquina, e o console
   sai em `docker compose logs -f api`.
 - **Para parar,** `docker compose down`, que mantém o banco; com `-v`, apaga
-  também o banco, os prints e os logs. O `docker stop` espera até 2 minutos a
-  execução em andamento terminar.
+  também o banco, as evidências e os logs. O `docker stop` espera até 2
+  minutos a execução em andamento terminar.
 
 ### Sem Docker
 
@@ -62,7 +62,7 @@ uv sync
 uv run uvicorn app.servidor:criar_app --factory  # a API, em http://127.0.0.1:8000/docs
 ```
 
-Assim, as execuções ficam no arquivo SQLite `hexa-saude.db`, os prints em
+Assim, as execuções ficam no arquivo SQLite `hexa-saude.db`, as evidências em
 `evidencias/` e os logs em `logs/`, todos fora do Git.
 
 ### Configuração
@@ -78,7 +78,7 @@ Tudo vem de variáveis de ambiente ou do `.env`, que fica fora do Git. O
 | `ESPERA_SEGUNDOS` | `10` | O tempo máximo de espera por um elemento da tela ou uma resposta da API da fila. |
 | `TENTATIVAS` | `3` | Quantas vezes tentar cada paciente, só nas falhas passageiras. |
 | `INTERVALO_MINUTOS` | `30` | De quantos em quantos minutos o agendador roda o robô. |
-| `PASTA_EVIDENCIAS` | `evidencias` | Onde ficam os prints dos pacientes que falham. |
+| `PASTA_EVIDENCIAS` | `evidencias` | Onde ficam o print e o HTML da página de cada paciente que falha. |
 | `PASTA_LOGS` | `logs` | Onde fica o log de cada execução, em JSON. |
 | `DATABASE_URL` | `sqlite:///hexa-saude.db` | O banco. O mesmo código serve ao PostgreSQL: `postgresql+psycopg://usuario:senha@servidor:5432/banco`. |
 | `CHROME_BIN`, `CHROMEDRIVER` | (vazios) | Opcionais: outro Chrome e outro chromedriver. O Docker os usa para o Chromium. |
@@ -231,7 +231,7 @@ flowchart TD
    cair depois, ele já está registrado.
 
 A falha num paciente não interrompe os outros: ela é registrada, com a
-mensagem e o print, e o robô segue para o próximo.
+mensagem, o print e o HTML da página, e o robô segue para o próximo.
 
 ### Falhas e novas tentativas
 
@@ -252,8 +252,8 @@ O robô separa as falhas em dois tipos, e é isso que decide uma nova tentativa:
 
 Qualquer outra exceção é um defeito do robô: o paciente falha sem nova
 tentativa, e o log leva o traceback. Em todos os casos, a `MensagemErro`
-guarda a primeira linha do erro, e um print da tela vai para
-`PASTA_EVIDENCIAS`, com o caminho em `EvidenciaCaminho`.
+guarda a primeira linha do erro, e o print da tela e o HTML da página vão
+para `PASTA_EVIDENCIAS`, com o caminho do print em `EvidenciaCaminho`.
 
 ### O status da execução
 
@@ -350,6 +350,8 @@ migration dele.
     do robô lança no lugar um erro com o seletor.
   - O `save_screenshot` dele grava uma imagem preta quando a captura falha. O
     print usa o do Selenium, que avisa a falha.
+  - O `page_source` dele devolve a página já lida pelo BeautifulSoup. O HTML
+    das evidências usa o do Selenium, que devolve o texto da página.
 - **O idioma do navegador.** Os campos de data e hora seguem o formato do
   idioma do navegador: em inglês, digitar a data em `DDMMAAAA` vira outro ano.
   No Linux, o Chrome ignora o `--lang` e segue a variável `LANGUAGE=pt_BR`, e o
@@ -431,11 +433,11 @@ uma linha de JSON por evento:
 
 Os eventos: `ExecucaoRegistrada` (só no console), `FilaLida`, `PacienteIniciado`,
 `TentativaFalhou`, `AgendadoNaTentativaAnterior`, `JaSaiuDaFila`, `PrintNaoSalvo`,
-`PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado`, `ExecucaoFinalizada` e
-`ExecucaoAgendadaIgnorada` (só no console). Todo paciente termina num único
-`PacienteConcluido`, com o `Status`, as `Tentativas` e a `DuracaoSegundos`; a
-falha vem com a `MensagemErro`, o print e, se for um erro inesperado, o
-`Traceback`.
+`HtmlNaoSalvo`, `PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado`,
+`ExecucaoFinalizada` e `ExecucaoAgendadaIgnorada` (só no console). Todo
+paciente termina num único `PacienteConcluido`, com o `Status`, as
+`Tentativas` e a `DuracaoSegundos`; a falha vem com a `MensagemErro`, o print
+e, se for um erro inesperado, o `Traceback`.
 
 O JSON está pronto para uma ferramenta de monitoramento. Sem uma, o `jq` já
 responde perguntas como "quais pacientes falharam?":
@@ -444,11 +446,16 @@ responde perguntas como "quais pacientes falharam?":
 jq 'select(.Evento == "PacienteConcluido" and .Status == "FALHA")' logs/execucao-7.jsonl
 ```
 
-Cada paciente que falha deixa um print da tela em `PASTA_EVIDENCIAS`
-(`evidencias/`, ou `/dados/evidencias` no Docker), com o nome
-`<data-hora>-ordem-<N>.png`. O caminho fica no `EvidenciaCaminho` do paciente,
-no banco e no `GET /execucoes/{IDExecucao}`. A tela de agendamento mostra o
-protocolo, então os prints ficam fora do Git.
+Cada paciente que falha deixa duas evidências em `PASTA_EVIDENCIAS`
+(`evidencias/`, ou `/dados/evidencias` no Docker), com o mesmo nome: o print
+da tela, `<data-hora>-ordem-<N>.png`, e o HTML da página,
+`<data-hora>-ordem-<N>.html`. O caminho do print fica no `EvidenciaCaminho`
+do paciente, no banco e no `GET /execucoes/{IDExecucao}`; o HTML fica ao lado
+dele. Um completa o outro: o print mostra a tela e o que o robô digitou, que
+não entra no HTML; o HTML mostra os `id`, os elementos escondidos e o texto
+inteiro dos alertas, o que ajuda a corrigir um seletor quando a tela muda. Se
+um dos dois não sair, o outro sai do mesmo jeito. A tela de agendamento mostra
+o protocolo, então as evidências ficam fora do Git.
 
 ## Testes e checagens
 

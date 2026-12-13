@@ -16,7 +16,7 @@ services:
       INTERVALO_MINUTOS:
       DATABASE_URL: postgresql+psycopg://hexa:hexa@banco:5432/hexa
     volumes:
-      - dados:/dados # os prints e os logs de cada execução
+      - dados:/dados # as evidências e os logs de cada execução
     depends_on:
       banco:
         condition: service_healthy

@@ -109,8 +109,8 @@ As regras de imports:
   o `WebDriverWait` do Selenium pelo `bot.driver`. Nunca `bot.wait` nem `sleep`.
 - Protocolo, URLs e banco só por variáveis de ambiente (`.env`, fora do Git).
   O protocolo nunca vai para código, teste, exemplo ou commit. A tela de
-  agendamento mostra o protocolo, então os prints em `evidencias/` também
-  ficam fora do Git e nunca entram no README.
+  agendamento mostra o protocolo, então os prints e o HTML em `evidencias/`
+  também ficam fora do Git e nunca entram no README.
 - `PUT .../resetar` (`python -m app resetar`) apaga os agendamentos do
   protocolo, a não ser que receba `manter_agendamentos=true`. Pode usar no
   desenvolvimento, mas avise antes. A entrega exige a fila vazia e as consultas

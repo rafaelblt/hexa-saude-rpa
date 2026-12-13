@@ -72,14 +72,21 @@ class BotFalso:
 
 
 class DriverFalso:
-    def __init__(self, erro=None):
-        self.erro = erro
+    def __init__(self, erro_no_print=None, erro_no_html=None):
+        self.erro_no_print = erro_no_print
+        self.erro_no_html = erro_no_html
 
     def save_screenshot(self, caminho):
-        if self.erro:
-            raise self.erro
+        if self.erro_no_print:
+            raise self.erro_no_print
         Path(caminho).write_bytes(b"png")
         return True
+
+    @property
+    def page_source(self):
+        if self.erro_no_html:
+            raise self.erro_no_html
+        return '<div id="erro-formulario">O médico já tem consulta neste horário</div>'
 
 
 def robo_com(bot, pasta_evidencias=Path("evidencias")):
@@ -103,7 +110,7 @@ def test_outro_erro_do_navegador_ao_abrir_a_pagina_sobe_como_esta():
         robo_com(BotFalso(erro_ao_abrir=erro)).abrir_tela_de_agendamento()
 
 
-def test_capturar_tela_salva_o_print_na_pasta_de_evidencias(tmp_path):
+def test_capturar_tela_salva_o_print_e_o_html_com_o_mesmo_nome(tmp_path):
     pasta = tmp_path / "evidencias"
 
     caminho = robo_com(BotFalso(driver=DriverFalso()), pasta).capturar_tela("ordem-3")
@@ -111,12 +118,32 @@ def test_capturar_tela_salva_o_print_na_pasta_de_evidencias(tmp_path):
     assert Path(caminho).parent == pasta
     assert Path(caminho).name.endswith("-ordem-3.png")
     assert Path(caminho).exists()
+    html = Path(caminho).with_suffix(".html").read_text(encoding="utf-8")
+    assert "O médico já tem consulta neste horário" in html
 
 
 def test_capturar_tela_nunca_lanca_erro(tmp_path):
-    bot = BotFalso(driver=DriverFalso(erro=WebDriverException("chrome not reachable")))
+    caiu = WebDriverException("chrome not reachable")
+    bot = BotFalso(driver=DriverFalso(erro_no_print=caiu, erro_no_html=caiu))
 
     assert robo_com(bot, tmp_path).capturar_tela("ordem-3") is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_html_que_nao_sai_nao_impede_o_print(tmp_path):
+    driver = DriverFalso(erro_no_html=WebDriverException("unexpected alert open"))
+
+    caminho = robo_com(BotFalso(driver=driver), tmp_path).capturar_tela("ordem-3")
+
+    assert Path(caminho).exists()
+    assert not Path(caminho).with_suffix(".html").exists()
+
+
+def test_print_que_nao_sai_nao_impede_o_html(tmp_path):
+    driver = DriverFalso(erro_no_print=WebDriverException("unexpected alert open"))
+
+    assert robo_com(BotFalso(driver=driver), tmp_path).capturar_tela("ordem-3") is None
+    assert [arquivo.suffix for arquivo in tmp_path.iterdir()] == [".html"]
 
 
 class BotQueFecha:
