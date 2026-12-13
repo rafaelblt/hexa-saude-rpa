@@ -268,6 +268,13 @@ na fila. A nova tentativa é a próxima execução, que o agendador roda em
 `INTERVALO_MINUTOS`. Repetir na hora, sem esperar, quase sempre daria no
 mesmo, e esperar dentro da execução seria o `sleep` que o robô evita.
 
+O carregamento de uma página não segue a `ESPERA_SEGUNDOS`: vale o limite do
+próprio Chrome, de 5 minutos, que o BotCity não muda. Um site fora do ar falha
+na hora, com erro de rede, mas um servidor que aceita a conexão e não termina de
+responder prende o robô até esse limite. Isso não duplica nenhuma consulta,
+porque cada tentativa confere a tabela antes de agendar: só atrasa a execução, e
+o agendador não começa outra enquanto ela não termina.
+
 O banco também pode derrubar a conexão no meio de uma execução, quando o
 PostgreSQL reinicia. Antes de cada uso, o SQLAlchemy confere a conexão parada
 no pool e troca a que caiu (`pool_pre_ping`), e a gravação do próximo paciente
@@ -455,10 +462,11 @@ uma linha de JSON por evento:
 Os eventos: `ExecucaoRegistrada` (só no console), `FilaLida`, `PacienteIniciado`,
 `TentativaFalhou`, `AgendadoNaTentativaAnterior`, `JaSaiuDaFila`, `PrintNaoSalvo`,
 `HtmlNaoSalvo`, `PacienteConcluido`, `NavegadorNaoFechou`, `ErroInesperado`,
-`ExecucaoFinalizada`, `ExecucaoAgendadaIgnorada` e `ArquivoDeLogNaoAbriu` (os
-dois últimos só no console). Todo paciente termina num único `PacienteConcluido`,
-com o `Status`, as `Tentativas` e a `DuracaoSegundos`; a falha vem com a
-`MensagemErro`, o print e, se for um erro inesperado, o `Traceback`.
+`ExecucaoFinalizada`, `ExecucaoAgendadaIgnorada`, `ArquivoDeLogNaoAbriu` e
+`BancoMigrado` (os três últimos só no console). Todo paciente termina num único
+`PacienteConcluido`, com o `Status`, as `Tentativas` e a `DuracaoSegundos`; a
+falha vem com a `MensagemErro`, o print e, se for um erro inesperado, o
+`Traceback`.
 
 Se a pasta ou o arquivo de log não abrir (sem permissão, disco cheio), o
 `ArquivoDeLogNaoAbriu` avisa e a execução segue com os logs só no console: o
@@ -534,7 +542,9 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
   navegador.
 - **`IGNORADO`:** o paciente cuja consulta já estava na tabela, de uma execução
   que caiu antes de tirá-lo da fila; o robô só o tira da fila. Ele entra em
-  `TotalItens`, mas não em `TotalSucesso` nem em `TotalFalha`.
+  `TotalItens`, mas não em `TotalSucesso` nem em `TotalFalha`. O modelo não tem
+  um campo de observação, então o motivo vai na `MensagemErro` dele: "a
+  consulta já estava agendada".
 - **Linha de comando:** a execução pedida pelo `python -m app executar` é
   registrada com a origem `MANUAL`, como a pedida pela API.
 - **Uma execução por vez:** quem garante é o banco, com um índice único que só
@@ -573,7 +583,12 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
   parou, e o tempo até o encerramento, que pode ser de dias, distorceria a
   duração média.
 - **Quem roda o robô é a API.** A linha de comando é para o desenvolvimento e
-  não deve rodar o robô contra o mesmo banco enquanto a API está no ar. Nela, o
+  não deve rodar o robô enquanto a API está no ar. A trava de uma execução por
+  vez vale dentro de um banco, e o `executar` sem Docker grava no SQLite, enquanto
+  a API do compose grava no PostgreSQL: os dois robôs rodariam juntos na mesma
+  fila. Não duplicariam consultas, porque cada um confere a tabela antes de
+  agendar e a plataforma recusa o mesmo médico no mesmo horário, mas um deles
+  poderia registrar falhas que não são do robô. Na linha de comando, o
   `python -m app destravar` encerra a execução presa à mão. Ele pergunta antes,
   porque só quem opera sabe se ainda há um robô rodando, e não mexe na execução
   se ela terminar enquanto a pergunta está na tela.
@@ -584,6 +599,14 @@ O enunciado deixa alguns pontos em aberto. As escolhas feitas:
 ## Com mais tempo
 
 - **Autenticação na API,** para ela poder sair desta máquina.
+- **Um limite para o carregamento das páginas,** perto da `ESPERA_SEGUNDOS`, no
+  lugar dos 5 minutos do Chrome (ver
+  [Falhas e novas tentativas](#falhas-e-novas-tentativas)).
+- **Retenção dos registros.** Cada execução, mesmo com a fila vazia, deixa uma
+  linha no banco e um arquivo de log, 48 por dia no intervalo padrão, e nada é
+  apagado sozinho. Os logs, as evidências e o banco guardam também o nome dos
+  pacientes, fictícios aqui; com dados de verdade, viriam um prazo de guarda e o
+  acesso restrito, como pede a LGPD.
 - **Um teste de ponta a ponta** contra a plataforma, separado e desligado por
   padrão, porque mexe na fila e nas consultas do protocolo.
 - **Alertas** quando uma execução termina com falha, por e-mail ou num canal
