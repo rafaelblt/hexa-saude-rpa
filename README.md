@@ -333,9 +333,14 @@ migration dele.
 - **BotCity.** O robô usa o BotCity (`botcity-framework-web`), a ferramenta
   citada na vaga para o dia a dia. Neste escopo, a diferença para o Selenium
   puro é pequena: o BotCity Web roda sobre o Selenium, e o próprio
-  `find_element` dele é uma espera explícita do Selenium. Onde ele não cobre,
-  como a recarga da página depois de confirmar, o robô usa o `WebDriverWait`
-  do Selenium pelo `bot.driver`. Os contornos que ele pediu:
+  `find_element` dele é uma espera explícita do Selenium. Onde a versão do
+  BotCity esconderia uma falha ou atrasaria o robô, o robô usa o Selenium
+  pelo `bot.driver`. O `wait_for_stale_element` não avisa quando o tempo
+  esgota, então a recarga da página depois de confirmar é esperada com o
+  `WebDriverWait`. O `find_elements` espera até achar e devolve `None` quando
+  não acha nada; o alerta de erro, que não existe quando o agendamento dá
+  certo, é procurado pelo do Selenium, que responde na hora. Os contornos que
+  ele pediu:
   - No Python 3.12 ou mais novo, o `import botcity.web` quebra: ele importa o
     `undetected-chromedriver`, que usa o `distutils`, removido da linguagem. O
     `setuptools` traz um substituto.
