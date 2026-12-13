@@ -4,12 +4,14 @@ Entidades, atributos e enumerações em PascalCase, com as chaves no formato ID 
 Entidade. O mesmo código serve ao SQLite e ao PostgreSQL: só muda a DATABASE_URL.
 """
 
+import logging
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from sqlalchemy import (
     DateTime,
     Engine,
@@ -29,6 +31,10 @@ from sqlalchemy.orm import (
     relationship,
     sessionmaker,
 )
+
+from app.logs import evento
+
+log = logging.getLogger(__name__)
 
 
 class OrigemExecucao(StrEnum):
@@ -163,17 +169,25 @@ def migrar(motor: Engine) -> None:
     with motor.begin() as conexao:
         # O env.py usa esta conexão, em vez de abrir outra.
         config.attributes["connection"] = conexao
+        antes = MigrationContext.configure(conexao).get_current_revision()
         command.upgrade(config, "head")
+        depois = MigrationContext.configure(conexao).get_current_revision()
+    if depois != antes:
+        log.info(
+            "banco migrado da versão %s para a %s",
+            antes or "vazia",
+            depois,
+            extra=evento("BancoMigrado", De=antes, Para=depois),
+        )
 
 
 def abrir_banco(url: str) -> sessionmaker[Session]:
-    """Conecta ao banco, cria as tabelas que faltam e devolve a fábrica de sessões.
+    """Conecta ao banco, aplica as migrations que faltam e devolve a fábrica de sessões.
 
-    É o script de inicialização: o create_all só cria o que ainda não existe, então
-    roda toda vez que o programa sobe. Não há migrations: se o modelo mudar, o banco
-    de desenvolvimento é apagado e criado de novo.
+    Roda toda vez que o programa sobe: num banco novo, cria a estrutura; num banco
+    de uma versão anterior, o atualiza sem perder as execuções.
     """
     motor = create_engine(url)
-    Base.metadata.create_all(motor)
+    migrar(motor)
     # Sem expirar no commit: os objetos continuam legíveis depois que a sessão fecha.
     return sessionmaker(motor, expire_on_commit=False)

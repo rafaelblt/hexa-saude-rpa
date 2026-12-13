@@ -1,10 +1,12 @@
 """As migrations do Alembic: criam o que o modelo descreve, nos dois bancos."""
 
 import io
+import logging
 
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from app.banco import Base, configuracao_das_migracoes, migrar
@@ -28,6 +30,18 @@ def test_migrar_de_novo_nao_muda_nada():
     with motor.connect() as conexao:
         assert MigrationContext.configure(conexao).get_current_revision() is not None
     assert set(inspect(motor).get_table_names()) == {"alembic_version", "Execucao", "ExecucaoItem"}
+
+
+def test_so_registra_no_log_quando_migra(caplog):
+    caplog.set_level(logging.INFO)
+    motor = create_engine("sqlite://")
+
+    migrar(motor)
+    migrar(motor)
+
+    ultima = ScriptDirectory.from_config(configuracao_das_migracoes()).get_current_head()
+    [registro] = [r for r in caplog.records if getattr(r, "Evento", None) == "BancoMigrado"]
+    assert registro.Dados == {"De": None, "Para": ultima}
 
 
 def test_as_migrations_se_desfazem():

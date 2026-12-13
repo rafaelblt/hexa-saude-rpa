@@ -35,6 +35,9 @@ def configurar_logs() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[console])
     # O httpx registra cada URL que chama, e a URL da fila contém o protocolo.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # O Alembic conta como conecta, toda vez que o programa sobe. A migration
+    # aplicada já vira o evento BancoMigrado, em app/banco.py.
+    logging.getLogger("alembic").setLevel(logging.WARNING)
 
 
 def caminho_do_log(pasta: Path, id_execucao: int) -> Path:

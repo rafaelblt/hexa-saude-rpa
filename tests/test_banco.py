@@ -1,12 +1,10 @@
-"""O modelo de dados num SQLite em memória, que nasce vazio a cada teste."""
+"""O modelo de dados num SQLite em memória, criado pelas migrations a cada teste."""
 
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError, StatementError
-from sqlalchemy.schema import CreateIndex
 
 from app.banco import (
     Execucao,
@@ -108,14 +106,3 @@ def test_execucoes_terminadas_nao_contam_para_a_regra():
 
     with sessoes() as sessao:
         assert sessao.scalar(select(func.count()).select_from(Execucao)) == 3
-
-
-def test_a_regra_tambem_vale_no_postgresql():
-    # Sem o WHERE, o índice valeria para todos os status, e a segunda execução com
-    # SUCESSO seria recusada. Os testes rodam no SQLite; aqui se confere o SQL do
-    # PostgreSQL.
-    [indice] = Execucao.__table__.indexes
-    sql = str(CreateIndex(indice).compile(dialect=postgresql.dialect()))
-
-    assert sql.startswith('CREATE UNIQUE INDEX "UmaExecucaoEmAndamento"')
-    assert sql.endswith("""WHERE "Status" = 'EM_ANDAMENTO'""")
