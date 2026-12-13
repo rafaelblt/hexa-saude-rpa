@@ -105,9 +105,41 @@ curl http://127.0.0.1:8000/execucoes/4
 curl http://127.0.0.1:8000/metricas
 ```
 
+Um exemplo de `/metricas`, depois de uma execução manual que agendou 9 dos 10
+pacientes, de uma agendada que agendou o que faltava e de outra agendada que
+achou a fila vazia:
+
+```json
+{
+  "TotalExecucoes": 3,
+  "ExecucoesPorStatus": {"EM_ANDAMENTO": 0, "SUCESSO": 2, "SUCESSO_PARCIAL": 1, "FALHA": 0},
+  "ExecucoesPorOrigem": {"MANUAL": 1, "AGENDADA": 2},
+  "TotalItensSucesso": 10,
+  "TotalItensFalha": 1,
+  "TotalItensIgnorados": 0,
+  "TaxaSucesso": 90.9,
+  "DuracaoMediaSegundos": 36.0,
+  "UltimaExecucao": {
+    "IDExecucao": 3,
+    "Origem": "AGENDADA",
+    "Status": "SUCESSO",
+    "IniciadoEm": "2026-12-14T15:00:00.104000Z",
+    "FinalizadoEm": "2026-12-14T15:00:00.404000Z",
+    "DuracaoSegundos": 0.3,
+    "TotalItens": 0,
+    "TotalSucesso": 0,
+    "TotalFalha": 0,
+    "MensagemErro": null
+  },
+  "ProximaExecucao": "2026-12-14T15:30:00.104000Z"
+}
+```
+
 | Campo de `/metricas` | O que é |
 | --- | --- |
 | `TotalExecucoes` | Quantas execuções há no banco, de qualquer origem e status. |
+| `ExecucoesPorStatus` | Quantas execuções há em cada status. Os quatro status vêm sempre, com 0 quando não há nenhuma; `EM_ANDAMENTO` é 0 ou 1. |
+| `ExecucoesPorOrigem` | Quantas há de cada origem, `MANUAL` e `AGENDADA`, as duas sempre presentes. É onde se vê o agendador trabalhando: logo depois de subir, já há uma `AGENDADA`. |
 | `TotalItensSucesso`, `TotalItensFalha` | Os pacientes agendados e os que falharam, somando todas as execuções. |
 | `TotalItensIgnorados` | Os pacientes cuja consulta já estava na tela e que só saíram da fila (ver [Premissas](#premissas)). |
 | `TaxaSucesso` | `sucesso / (sucesso + falha) × 100`, com uma casa decimal; `null` se nenhum paciente foi tentado. |

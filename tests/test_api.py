@@ -206,6 +206,9 @@ def test_metricas_sem_nenhuma_execucao(sessoes, rodar):
 
     assert cliente.get("/metricas").json() == {
         "TotalExecucoes": 0,
+        # Todos os status e origens aparecem, mesmo sem nenhuma execução.
+        "ExecucoesPorStatus": {"EM_ANDAMENTO": 0, "SUCESSO": 0, "SUCESSO_PARCIAL": 0, "FALHA": 0},
+        "ExecucoesPorOrigem": {"MANUAL": 0, "AGENDADA": 0},
         "TotalItensSucesso": 0,
         "TotalItensFalha": 0,
         "TotalItensIgnorados": 0,
@@ -242,6 +245,32 @@ def test_metricas_somam_os_pacientes_de_todas_as_execucoes(cliente, sessoes):
         terceira,
         "EM_ANDAMENTO",
     )
+
+
+def test_metricas_contam_as_execucoes_por_status(cliente, sessoes):
+    execucao_terminada(sessoes, [item_exemplo(1)])  # SUCESSO
+    execucao_terminada(sessoes)  # a fila vazia também termina com SUCESSO
+    execucao_terminada(sessoes, [item_exemplo(1)], recusar={1})  # FALHA
+    iniciar_execucao(sessoes, OrigemExecucao.MANUAL)  # EM_ANDAMENTO
+
+    metricas = cliente.get("/metricas").json()
+
+    # Nenhuma terminou com SUCESSO_PARCIAL, e ele aparece assim mesmo, com 0.
+    assert metricas["ExecucoesPorStatus"] == {
+        "EM_ANDAMENTO": 1,
+        "SUCESSO": 2,
+        "SUCESSO_PARCIAL": 0,
+        "FALHA": 1,
+    }
+    assert metricas["TotalExecucoes"] == 4
+
+
+def test_metricas_contam_as_execucoes_por_origem(cliente, sessoes):
+    execucao_terminada(sessoes, origem=OrigemExecucao.AGENDADA)
+    execucao_terminada(sessoes, origem=OrigemExecucao.AGENDADA)
+    execucao_terminada(sessoes, origem=OrigemExecucao.MANUAL)
+
+    assert cliente.get("/metricas").json()["ExecucoesPorOrigem"] == {"MANUAL": 1, "AGENDADA": 2}
 
 
 def test_metricas_sem_agendador_nao_tem_proxima_execucao(cliente):

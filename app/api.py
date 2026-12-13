@@ -9,12 +9,13 @@ robô falso. Quem monta as peças de verdade é o app/servidor.py.
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
+from enum import StrEnum
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload, sessionmaker
+from sqlalchemy.orm import InstrumentedAttribute, Session, selectinload, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.banco import Execucao, ExecucaoItem, OrigemExecucao, StatusExecucao, StatusItem
@@ -73,6 +74,14 @@ class Metricas(Contrato):
     """O resumo de todas as execuções registradas."""
 
     TotalExecucoes: int
+    ExecucoesPorStatus: dict[StatusExecucao, int] = Field(
+        description="Quantas execuções há em cada status. Os quatro status vêm sempre, "
+        "com 0 quando não há nenhuma."
+    )
+    ExecucoesPorOrigem: dict[OrigemExecucao, int] = Field(
+        description="Quantas execuções há de cada origem: MANUAL (a API ou a linha de "
+        "comando) e AGENDADA (o agendador). As duas vêm sempre, com 0 quando não há nenhuma."
+    )
     TotalItensSucesso: int
     TotalItensFalha: int
     TotalItensIgnorados: int = Field(
@@ -170,24 +179,32 @@ def criar_api(
 
 def calcular_metricas(sessao: Session, proxima_execucao: datetime | None) -> Metricas:
     """As métricas, contadas no banco: as execuções e os pacientes de todas elas."""
-    total_execucoes = sessao.scalar(select(func.count()).select_from(Execucao))
-    itens_por_status = dict(
-        sessao.execute(
-            select(ExecucaoItem.Status, func.count()).group_by(ExecucaoItem.Status)
-        ).all()
-    )
-    sucesso = itens_por_status.get(StatusItem.SUCESSO, 0)
-    falha = itens_por_status.get(StatusItem.FALHA, 0)
+    execucoes_por_status = _contar_por(sessao, Execucao.Status, StatusExecucao)
+    itens_por_status = _contar_por(sessao, ExecucaoItem.Status, StatusItem)
+    sucesso = itens_por_status[StatusItem.SUCESSO]
+    falha = itens_por_status[StatusItem.FALHA]
     # O AVG do banco ignora as durações vazias: em andamento ou interrompidas.
     duracao_media = sessao.scalar(select(func.avg(Execucao.DuracaoSegundos)))
     ultima = sessao.scalars(select(Execucao).order_by(Execucao.IDExecucao.desc()).limit(1)).first()
     return Metricas(
-        TotalExecucoes=total_execucoes,
+        # A soma da mesma contagem: o total nunca diverge dos status.
+        TotalExecucoes=sum(execucoes_por_status.values()),
+        ExecucoesPorStatus=execucoes_por_status,
+        ExecucoesPorOrigem=_contar_por(sessao, Execucao.Origem, OrigemExecucao),
         TotalItensSucesso=sucesso,
         TotalItensFalha=falha,
-        TotalItensIgnorados=itens_por_status.get(StatusItem.IGNORADO, 0),
+        TotalItensIgnorados=itens_por_status[StatusItem.IGNORADO],
         TaxaSucesso=round(100 * sucesso / (sucesso + falha), 1) if sucesso + falha else None,
         DuracaoMediaSegundos=None if duracao_media is None else round(duracao_media, 1),
         UltimaExecucao=None if ultima is None else ExecucaoResumo.model_validate(ultima),
         ProximaExecucao=proxima_execucao,
     )
+
+
+def _contar_por(
+    sessao: Session, coluna: InstrumentedAttribute, valores: type[StrEnum]
+) -> dict[StrEnum, int]:
+    """Quantas linhas há com cada valor da coluna. O GROUP BY só traz os valores que
+    aparecem no banco; os outros da enumeração entram com 0."""
+    contagem = dict(sessao.execute(select(coluna, func.count()).group_by(coluna)).all())
+    return {valor: contagem.get(valor, 0) for valor in valores}
